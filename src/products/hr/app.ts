@@ -3,7 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 import { createHrApi } from "../../api/hr";
 import { createApiClient } from "../../api/client";
-import { normalizeErpDisplayText } from "../../core/display-branding";
+import { hrErrorMessage } from "./capture-guidance";
 import { capacitorOAuthBrowser } from "../../mobile/capacitor-oauth-browser";
 import { OAuthPkceCredentialProvider, type OAuthPublicClientConfig } from "../../mobile/credential-provider";
 import { androidSecureStorage } from "../../mobile/secure-storage";
@@ -59,6 +59,8 @@ let attendanceTarget = "";
 let attendanceQuery = "";
 let attendanceBusy = false;
 let cameraAttempted = false;
+let attendanceRetryHint = "";
+let enrollmentRetryHint = "";
 const evidenceCache: Record<string, string> = {};
 let evidenceOpen = "";
 let evidenceLoading = "";
@@ -96,7 +98,7 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2)
 async function payload(response: Response): Promise<Row> {
   const raw = await response.json().catch(() => ({})) as Row;
   const value = (raw.message && typeof raw.message === "object" ? raw.message : raw) as Row;
-  if (!response.ok) throw new Error(normalizeErpDisplayText(text(value, "message", "exception") || `Server error ${response.status}`));
+  if (!response.ok) throw new Error(hrErrorMessage({ ...raw, ...value }, `Server error ${response.status}`));
   return value;
 }
 
@@ -431,9 +433,11 @@ function attendance() {
     <article class="card stack hr-attendance">
       <p class="t-label">Live attendance</p>
       <h2 class="t-title">Check in or out</h2>
-      <p class="t-meta">Look at the live camera, then tap once. The server verifies the face and location.</p>
+      <p class="t-meta">Move closer until your face fills most of the photo. Look at the camera, then tap Check in or Check out.</p>
       ${targets}
-      ${cameraOpen ? `<div class="stage attendance-stage"><video id="attendance-video" playsinline muted autoplay></video><div class="oval" aria-hidden="true"></div><div class="stage-meta"><span>Live camera</span><span>Face inside frame</span></div></div>` : `<div class="stage attendance-stage"><div class="stage-meta"><span>${cameraStarting ? "Starting live camera…" : "Camera is off"}</span></div></div>`}
+      ${cameraOpen ? `<div class="stage attendance-stage"><video id="attendance-video" playsinline muted autoplay></video><div class="stage-meta"><span>Live camera</span><span>Full photo</span></div></div>` : `<div class="stage attendance-stage"><div class="stage-meta"><span>${cameraStarting ? "Starting live camera…" : "Camera is off"}</span></div></div>`}
+      <p class="capture-help t-meta">Keep your whole face visible, face a light source and hold still. Only one person should be in view.</p>
+      ${attendanceRetryHint ? `<div class="banner danger" role="alert">${esc(attendanceRetryHint)}</div>` : ""}
       ${!cameraOpen ? btn(cameraStarting ? "Starting camera…" : "Start live camera", { id: "open-attendance-camera", kind: "secondary", block: true, disabled: cameraStarting }) : ""}
       <div class="grid-2 attendance-actions">
         ${btn(`${icon("log-in", 16)} Check in`, { kind: "primary", block: true, disabled: attendanceBusy, attrs: 'data-log="IN"' })}
@@ -575,18 +579,19 @@ function enroll() {
   if (enrollStep === "capture") {
     const prompt = enrollmentPromptForIndex(enrollCaptures.length);
     const stage = cameraOpen || cameraStarting
-      ? `<div class="stage"><video id="enroll-video" playsinline muted autoplay></video><div class="oval" aria-hidden="true"></div><div class="stage-meta"><span>${esc(prompt)}</span><span>${enrollCaptures.length}/5</span></div></div>`
+      ? `<div class="stage"><video id="enroll-video" playsinline muted autoplay></video><div class="stage-meta"><span>${esc(prompt)}</span><span>${enrollCaptures.length}/5</span></div></div>`
       : previewUrl
-        ? `<div class="stage"><img class="preview" alt="Last capture" src="${previewUrl.replace(/"/g, "")}"><div class="oval" aria-hidden="true"></div></div>`
+        ? `<div class="stage"><img class="preview" alt="Last capture" src="${previewUrl.replace(/"/g, "")}"></div>`
         : `<div class="stage"><div class="stage-meta"><span>Camera closed</span><span>${enrollCaptures.length}/5</span></div></div>`;
     return `<section class="stack">
       ${enrollStepper()}
       <article class="card stack">
         <p class="t-label">Capture</p>
         <h2 class="t-title">Live face photos</h2>
-        <p class="t-meta">Center the face in the oval. Face a light source. Avoid backlight. Take 3 to 5 photos.</p>
+        <p class="t-meta">Move closer until the face fills most of the photo, keeping the whole face visible. Face a light source, avoid backlight and keep still. Only one person should be in view. Take 3 to 5 photos.</p>
         <div class="banner">${esc(prompt)}</div>
         ${stage}
+        ${enrollmentRetryHint ? `<div class="banner danger" role="alert">${esc(enrollmentRetryHint)}</div>` : ""}
         ${captureThumbs(enrollCaptures)}
         <div class="grid-2">
           ${btn(cameraOpen ? "Camera on" : `${icon("camera", 16)} Open camera`, { id: "open-camera", kind: "secondary", block: true, disabled: enrollBusy || enrollCaptures.length >= 5 })}
@@ -613,7 +618,8 @@ function enroll() {
       <h2 class="t-title">Complete enrollment</h2>
       <div class="list-row">${avatar(text(selected, "employee_name") || enrollEmployee)}<div class="grow"><strong>${esc(text(selected, "employee_name") || enrollEmployee)}</strong><span class="t-meta">${esc(enrollEmployee)} · consent ${esc(policyVersion)} · ${enrollCaptures.length} photos</span></div></div>
       ${captureThumbs(enrollCaptures)}
-      <div class="banner">Submitting will create or update the HR Face Enrollment row, including Pending records such as 8bni3r68lh.</div>
+      ${enrollmentRetryHint ? `<div class="banner danger" role="alert">${esc(enrollmentRetryHint)} Use Back to capture to retake the photos.</div>` : ""}
+      <p class="t-meta">Check that each photo shows one clear, well-lit face before submitting.</p>
       <div class="grid-2">
         ${btn("Back to capture", { id: "enroll-back", kind: "secondary", block: true, disabled: enrollBusy })}
         ${btn(enrollBusy ? "Enrolling…" : "Submit enrollment", { id: "submit-enroll", kind: "primary", block: true, disabled: !ready })}
@@ -890,8 +896,9 @@ async function captureStillFromStream(prompt: string, videoId = "enroll-video"):
   }
   await new Promise((resolve) => window.setTimeout(resolve, 350));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(480, video.videoWidth || 480);
-  canvas.height = Math.max(640, video.videoHeight || 640);
+  if (!video.videoWidth || !video.videoHeight) throw new Error("Camera is not ready. Wait a moment and try again.");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
   const context2d = canvas.getContext("2d");
   if (!context2d) throw new Error("Camera capture failed.");
   context2d.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -903,6 +910,7 @@ async function captureStillFromStream(prompt: string, videoId = "enroll-video"):
 
 async function captureEnrollmentPhoto() {
   if (enrollCaptures.length >= 5 || enrollBusy) return;
+  enrollmentRetryHint = "";
   try {
     const image = await captureStillFromStream(enrollmentPromptForIndex(enrollCaptures.length));
     enrollCaptures = [...enrollCaptures, image];
@@ -910,7 +918,8 @@ async function captureEnrollmentPhoto() {
     if (enrollCaptures.length >= 5) stopCamera();
     render("enroll");
   } catch (error) {
-    setToast(cameraPermissionDeniedMessage(error) || (error instanceof Error ? error.message : "Camera capture failed"), "danger");
+    enrollmentRetryHint = cameraPermissionDeniedMessage(error) || (error instanceof Error ? error.message : "Camera capture failed");
+    setToast(enrollmentRetryHint, "danger");
     render("enroll");
   }
 }
@@ -922,6 +931,7 @@ async function submitEnrollment() {
   }
   try {
     if (offline()) throw new Error("You appear offline. Enrollment was not sent.");
+    enrollmentRetryHint = "";
     const body = enrollFaceRequest({
       employee: enrollEmployee,
       images: enrollCaptures,
@@ -940,7 +950,8 @@ async function submitEnrollment() {
     setToast(`Enrollment complete for ${enrollEmployee}. Status: ${text(saved, "status") || "Enrolled"}.`, "success");
     context = await payload(await api.getContext());
   } catch (error) {
-    setToast(error instanceof Error ? error.message : "Enrollment failed", "danger");
+    enrollmentRetryHint = error instanceof Error ? error.message : "Enrollment failed";
+    setToast(enrollmentRetryHint, "danger");
   } finally {
     enrollBusy = false;
     render("enroll");
@@ -952,6 +963,7 @@ async function submitLog(logType: "IN" | "OUT") {
     if (previewMode) setToast(`Preview ${logType}`, "success");
     return;
   }
+  attendanceRetryHint = "";
   attendanceBusy = true;
   render("attendance");
   try {
@@ -976,7 +988,8 @@ async function submitLog(logType: "IN" | "OUT") {
     stopCamera(); previewUrl = ""; cameraAttempted = true;
     setToast(`Recorded ${text(saved, "name")}`, "success"); await refresh();
   } catch (error) {
-    setToast(cameraPermissionDeniedMessage(error) || (error instanceof Error ? error.message : "Attendance was not recorded"), "danger");
+    attendanceRetryHint = cameraPermissionDeniedMessage(error) || (error instanceof Error ? error.message : "Attendance was not recorded");
+    setToast(attendanceRetryHint, "danger");
   } finally {
     attendanceBusy = false;
     render("attendance");

@@ -81,7 +81,7 @@ export function isAppBelowMinimum(current: string, minimum: string): boolean {
 }
 
 export const ENROLL_CAPTURE_PROMPTS = [
-  "Look straight at the camera — center your face in the oval",
+  "Look straight at the camera — center your face in the photo",
   "Turn slightly left, then return to centre",
   "Turn slightly right, then return to centre",
   "Look up a little, then return to centre",
