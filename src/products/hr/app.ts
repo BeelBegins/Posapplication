@@ -360,13 +360,33 @@ async function loadContext() {
   void refresh();
 }
 
+async function refreshTeamAttendance(opts: { toast?: boolean } = {}): Promise<void> {
+  if (!api || previewMode || !canMarkOthers()) return;
+  try {
+    if (offline()) throw new Error("You appear offline. Reconnect, then refresh.");
+    if (opts.toast) setToast("Refreshing team attendance…", "info");
+    const [targets, logs] = await Promise.all([
+      api.getAttendanceTargets().then(payload),
+      api.getTeamAttendance().then(payload),
+    ]);
+    attendanceTargets = list(targets);
+    teamCheckins = list(logs);
+    if (!attendanceTargets.some((row) => text(row, "name") === attendanceTarget)) attendanceTarget = "";
+    if (opts.toast) setToast(teamCheckins.length ? `Updated · ${teamCheckins.length} check-ins` : "No team check-ins in the last 7 days", "success");
+    if (!loading) render(screen);
+    void prefetchEvidenceThumbs();
+  } catch (error) {
+    setToast(error instanceof Error ? error.message : "Could not refresh team attendance", "danger");
+    render(screen);
+  }
+}
+
 async function refresh() {
   if (!api || previewMode) return;
   try {
     if (offline()) throw new Error("You appear offline. Reconnect, then refresh.");
     const tasks: Array<Promise<Row | Row[]>> = [];
     if (hasEmployee()) tasks.push(api.getLeaveSummary().then(payload), api.getPayslips().then(payload), api.getRequests().then(payload), api.getTeam().then(payload), api.getRecentCheckins().then(payload), api.getFormOptions().then(payload));
-    if (canMarkOthers()) tasks.push(api.getAttendanceTargets().then(payload), api.getTeamAttendance().then(payload));
     if (isManager()) {
       tasks.push(api.getDirectory(enrollQuery).then(payload));
       tasks.push(api.getFacePolicy().then(payload));
@@ -378,17 +398,17 @@ async function refresh() {
       leaveRows = list(leave.applications); balances = (leave.balances && typeof leave.balances === "object" ? leave.balances : {}) as Row;
       payslips = list(pay); requests = requestRows; team = list(teamRows); checkins = list(logs); options = formOptions; index = 6;
     } else { leaveRows = []; balances = {}; payslips = []; requests = {}; team = []; checkins = []; options = {}; }
-    if (canMarkOthers()) { attendanceTargets = list(results[index]); teamCheckins = list(results[index + 1]); if (!attendanceTargets.some((row) => text(row, "name") === attendanceTarget)) attendanceTarget = ""; index += 2; }
     if (isManager()) {
       directory = list(results[index]);
       facePolicy = (results[index + 1] && typeof results[index + 1] === "object" ? results[index + 1] as Row : facePolicy);
     }
     if (!loading) render(screen);
-    if (canMarkOthers()) void prefetchEvidenceThumbs();
   } catch (error) {
     setToast(error instanceof Error ? error.message : "Could not refresh HR data", "danger");
     render(screen);
   }
+  // Team feed is separate so leave/payslip failures cannot blank staff attendance.
+  if (canMarkOthers()) await refreshTeamAttendance();
 }
 
 function home() {
@@ -710,7 +730,7 @@ function bind() {
     };
   });
   document.querySelector<HTMLButtonElement>("#refresh")?.addEventListener("click", () => void refresh());
-  document.querySelector<HTMLButtonElement>("#refresh-team")?.addEventListener("click", () => void refresh());
+  document.querySelector<HTMLButtonElement>("#refresh-team")?.addEventListener("click", () => void refreshTeamAttendance({ toast: true }));
   document.querySelectorAll<HTMLButtonElement>("[data-log]").forEach((button) => {
     button.onclick = () => void submitLog(button.dataset.log === "OUT" ? "OUT" : "IN");
   });
