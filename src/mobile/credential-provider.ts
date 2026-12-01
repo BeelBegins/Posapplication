@@ -88,13 +88,21 @@ export class OAuthPkceCredentialProvider implements CredentialProvider {
     }
   }
 
-  /** HR in-app sign-in: username/password → owned guest API → same stored OAuth tokens. */
-  async loginWithPassword(username: string, password: string): Promise<string> {
+  /**
+   * In-app sign-in: username/password → owned guest API → same stored OAuth tokens.
+   * Pass a product-specific whitelist method (HR default) so Restaurant/Sales can share this path.
+   */
+  async loginWithPassword(
+    username: string,
+    password: string,
+    method = "aimatichr.hr_mobile.api.login_with_password",
+  ): Promise<string> {
     const config = await this.config();
     if (!config.baseUrl) throw new Error("Connect to your ERP server before signing in.");
     const user = username.trim();
     if (!user || !password) throw new Error("Enter your ERP email and password.");
-    const response = await this.fetchImpl(new URL("/api/method/aimatichr.hr_mobile.api.login_with_password", config.baseUrl), {
+    const path = String(method || "").trim() || "aimatichr.hr_mobile.api.login_with_password";
+    const response = await this.fetchImpl(new URL(`/api/method/${path}`, config.baseUrl), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded", ...await this.getRequestHeaders() },
       body: new URLSearchParams({ username: user, password })

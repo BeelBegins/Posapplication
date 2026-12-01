@@ -306,20 +306,29 @@ async function configure(baseUrl: string) {
     }),
   );
 }
-function setup(error = "") {
-  root.innerHTML = `<section class="restaurant-setup"><div class="setup-card"><div class="brand-mark">AM</div><p class="eyebrow">Restaurant waiter</p><h1>Fast service starts here</h1><p>Connect securely to ERP, or explore the interface with isolated demo data.</p>${error ? `<p class="setup-error">${esc(error)}</p>` : ""}<form id="restaurant-setup"><label>ERP URL<input id="restaurant-url" type="url" required placeholder="https://erp.example.com" autocomplete="url"></label><button class="primary wide">Connect to ERP</button></form><button id="restaurant-demo" class="secondary wide">Explore demo</button><small>v${esc(__APP_VERSION__)} · OAuth PKCE · No API key or secret</small></div></section>`;
+const DEFAULT_ERP_URL = "https://szl.aimatic.tech";
+const PASSWORD_LOGIN_METHOD = "aimatic.restaurant.api.login_with_password";
+
+function setup(error = "", address = "") {
+  root.innerHTML = `<section class="restaurant-setup"><div class="setup-card"><div class="brand-mark">AM</div><p class="eyebrow">Restaurant waiter</p><h1>Fast service starts here</h1><p>Connect securely to ERP, or explore the interface with isolated demo data.</p>${error ? `<p class="setup-error" role="alert">${esc(error)}</p>` : ""}<form id="restaurant-setup"><label>ERP URL<input id="restaurant-url" type="url" required placeholder="${esc(DEFAULT_ERP_URL)}" autocomplete="url" value="${esc(address || DEFAULT_ERP_URL)}"></label><button class="primary wide" type="submit">Connect to ERP</button></form><button id="restaurant-demo" class="secondary wide" type="button">Explore demo</button><small>v${esc(__APP_VERSION__)} · Public OAuth · No API secret</small></div></section>`;
   document.querySelector<HTMLFormElement>("#restaurant-setup")!.onsubmit =
     async (event) => {
       event.preventDefault();
+      const url = document.querySelector<HTMLInputElement>("#restaurant-url")!.value.trim();
+      const button = document.querySelector<HTMLButtonElement>("#restaurant-setup button[type=submit]")!;
+      button.disabled = true;
+      button.textContent = "Connecting…";
       try {
         busy = true;
-        await configure(
-          document.querySelector<HTMLInputElement>("#restaurant-url")!.value,
-        );
+        await configure(url);
+        busy = false;
         signIn();
       } catch (reason) {
         busy = false;
-        setup(reason instanceof Error ? reason.message : "Connection failed");
+        let host = "";
+        try { host = new URL(url).host; } catch { /* invalid URL */ }
+        const detail = reason instanceof Error ? reason.message : "Connection failed";
+        setup(host ? `Connecting to ${host}: ${detail}` : detail, url);
       }
     };
   document.querySelector<HTMLButtonElement>("#restaurant-demo")!.onclick =
@@ -333,14 +342,20 @@ function setup(error = "") {
     };
 }
 function signIn(error = "") {
-  root.innerHTML = `<section class="restaurant-setup"><div class="setup-card"><div class="brand-mark">AM</div><p class="eyebrow">Secure waiter access</p><h1>Sign in to your shift</h1><p>Your ERP roles, branch, POS Profile, menu pricing and stock remain authoritative.</p>${error ? `<p class="setup-error">${esc(error)}</p>` : ""}<button id="restaurant-login" class="primary wide">Sign in with ERP</button><button id="restaurant-change-server" class="secondary wide">Change server</button></div></section>`;
-  document.querySelector<HTMLButtonElement>("#restaurant-login")!.onclick =
-    async () => {
+  root.innerHTML = `<section class="restaurant-setup"><div class="setup-card"><div class="brand-mark">AM</div><p class="eyebrow">Secure waiter access</p><h1>Sign in to your shift</h1><p>Enter your own ERP email and password. Roles, branch, POS Profile, menu pricing and stock stay authoritative on the server.</p>${error ? `<p class="setup-error" role="alert">${esc(error)}</p>` : ""}<form id="restaurant-login-form"><label>Email<input id="restaurant-username" type="email" required autocomplete="username" placeholder="you@example.com"></label><label>Password<input id="restaurant-password" type="password" required autocomplete="current-password" placeholder="ERP password"></label><button class="primary wide" type="submit">Sign in</button></form><button id="restaurant-change-server" class="secondary wide" type="button">Change ERP server</button><small>v${esc(__APP_VERSION__)} · In-app sign-in · No browser login</small></div></section>`;
+  document.querySelector<HTMLFormElement>("#restaurant-login-form")!.onsubmit =
+    async (event) => {
+      event.preventDefault();
+      const username = document.querySelector<HTMLInputElement>("#restaurant-username")!.value;
+      const password = document.querySelector<HTMLInputElement>("#restaurant-password")!.value;
+      const button = document.querySelector<HTMLButtonElement>('#restaurant-login-form button[type="submit"]')!;
+      button.disabled = true;
+      button.textContent = "Signing in…";
       try {
-        await credentials!.login();
+        await credentials!.loginWithPassword(username, password, PASSWORD_LOGIN_METHOD);
         await loadWorkspace();
       } catch (reason) {
-        signIn(reason instanceof Error ? reason.message : "Sign in failed");
+        signIn((reason instanceof Error ? reason.message : "").trim() || "Sign in failed");
       }
     };
   document.querySelector<HTMLButtonElement>(
@@ -445,7 +460,18 @@ async function loadWorkspace() {
 }
 async function startRestaurant() {
   const raw = localStorage.getItem(configKey);
-  if (!raw) return setup();
+  if (!raw) {
+    try {
+      root.innerHTML = `<section class="restaurant-setup"><div class="setup-card"><div class="brand-mark">AM</div><p class="eyebrow">Restaurant waiter</p><h1>Connecting…</h1><p>${esc(DEFAULT_ERP_URL)}</p></div></section>`;
+      await configure(DEFAULT_ERP_URL);
+      return signIn();
+    } catch (reason) {
+      return setup(
+        reason instanceof Error ? reason.message : "Unable to connect to ERP",
+        DEFAULT_ERP_URL,
+      );
+    }
+  }
   try {
     await configure((JSON.parse(raw) as OAuthPublicClientConfig).baseUrl);
     if (!(await credentials!.getAccessToken())) return signIn();
@@ -453,6 +479,7 @@ async function startRestaurant() {
   } catch (reason) {
     setup(
       reason instanceof Error ? reason.message : "Unable to start Restaurant",
+      DEFAULT_ERP_URL,
     );
   }
 }
@@ -463,7 +490,7 @@ async function changeServer() {
   credentials = null;
   api = null;
   mode = "demo";
-  setup();
+  setup("", DEFAULT_ERP_URL);
 }
 const statusMeta: Record<TableStatus, [string, string]> = {
   Available: ["✓", "Available"],

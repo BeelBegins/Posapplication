@@ -37,3 +37,17 @@ test("loginWithPassword stores Frappe-wrapped OAuth tokens", async () => {
   assert.equal(stored.accessToken, "hr-access");
   assert.equal(stored.refreshToken, "hr-refresh");
 });
+
+test("loginWithPassword accepts a product-specific method path", async () => {
+  const storage = new MemorySecureStorage();
+  const provider = new OAuthPkceCredentialProvider(config, storage, { authorize: async () => "" }, async (url) => {
+    assert.match(String(url), /aimatic\.restaurant\.api\.login_with_password$/);
+    return new Response(JSON.stringify({
+      message: { access_token: "rest-access", refresh_token: "rest-refresh", expires_in: 3600, token_type: "Bearer", scope: "restaurant-waiter" }
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }, () => 1000);
+  assert.equal(
+    await provider.loginWithPassword("waiter@example.com", "secret", "aimatic.restaurant.api.login_with_password"),
+    "rest-access",
+  );
+});
