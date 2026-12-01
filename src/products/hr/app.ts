@@ -62,6 +62,8 @@ let cameraAttempted = false;
 let attendanceRetryHint = "";
 let enrollmentRetryHint = "";
 const evidenceCache: Record<string, string> = {};
+/** Short blob: URLs for <img src> — Android WebView drops huge data: URLs in innerHTML. */
+const evidenceBlobUrl: Record<string, string> = {};
 let evidenceOpen = "";
 let evidenceLoading = "";
 let options: Row = {};
@@ -474,10 +476,47 @@ function checkinDeviceLabel(): string {
   return `Aimatic HR ${label} ${__APP_VERSION__}`.trim();
 }
 
+function dataUrlToBlobUrl(dataUrl: string): string {
+  const match = /^data:([^;,]+)?(?:;charset=[^;,]+)?(;base64)?,(.*)$/i.exec(dataUrl);
+  if (!match) return dataUrl;
+  const mime = match[1] || "image/jpeg";
+  const payload = match[3] || "";
+  try {
+    if (match[2]) {
+      const binary = atob(payload);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      return URL.createObjectURL(new Blob([bytes], { type: mime }));
+    }
+    return URL.createObjectURL(new Blob([decodeURIComponent(payload)], { type: mime }));
+  } catch {
+    return dataUrl;
+  }
+}
+
+function evidenceSrc(checkin: string): string {
+  return evidenceBlobUrl[checkin] || evidenceCache[checkin] || "";
+}
+
+function rememberEvidence(checkin: string, dataUrl: string): string {
+  evidenceCache[checkin] = dataUrl;
+  if (evidenceBlobUrl[checkin]) URL.revokeObjectURL(evidenceBlobUrl[checkin]);
+  evidenceBlobUrl[checkin] = dataUrlToBlobUrl(dataUrl);
+  return evidenceSrc(checkin);
+}
+
+function clearEvidenceCache(): void {
+  for (const key of Object.keys(evidenceBlobUrl)) {
+    URL.revokeObjectURL(evidenceBlobUrl[key]);
+    delete evidenceBlobUrl[key];
+  }
+  for (const key of Object.keys(evidenceCache)) delete evidenceCache[key];
+}
+
 function evidenceThumb(checkin: string): string {
-  const cached = evidenceCache[checkin];
-  if (cached) {
-    return `<button type="button" class="evidence-thumb-btn" data-evidence="${esc(checkin)}" aria-label="Open check-in photo"><img class="evidence-thumb" alt="" src="${cached}"></button>`;
+  const src = evidenceSrc(checkin);
+  if (src) {
+    return `<button type="button" class="evidence-thumb-btn" data-evidence="${esc(checkin)}" aria-label="Open check-in photo"><img class="evidence-thumb" alt="" src="${esc(src)}"></button>`;
   }
   if (evidenceLoading === checkin) {
     return `<span class="evidence-thumb evidence-thumb--loading" aria-hidden="true"></span>`;
@@ -486,8 +525,9 @@ function evidenceThumb(checkin: string): string {
 }
 
 function evidenceLightbox(): string {
-  if (!evidenceOpen || !evidenceCache[evidenceOpen]) return "";
-  return `<div class="evidence-overlay" role="dialog" aria-modal="true" aria-label="Check-in photo"><div class="evidence-panel"><img class="evidence-full" alt="Attendance evidence" src="${evidenceCache[evidenceOpen]}">${btn("Close", { id: "close-evidence", kind: "secondary", block: true })}</div></div>`;
+  if (!evidenceOpen || !evidenceSrc(evidenceOpen)) return "";
+  // src is assigned after render — keeps megabyte data: URLs out of innerHTML.
+  return `<div class="evidence-overlay" role="dialog" aria-modal="true" aria-label="Check-in photo"><div class="evidence-panel" data-evidence-panel="1"><img class="evidence-full" alt="Attendance evidence" decoding="async">${btn("Close", { id: "close-evidence", kind: "secondary", block: true })}</div></div>`;
 }
 
 function teamAttendance() {
@@ -499,7 +539,7 @@ function teamAttendance() {
     const photo = text(row, "marked_by") ? evidenceThumb(checkin) : `<span class="evidence-thumb evidence-thumb--empty" aria-hidden="true"></span>`;
     return `<article class="list-row">${photo}<div class="grow"><strong>${esc(text(row, "employee_name") || text(row, "employee"))} · ${esc(text(row, "log_type"))}</strong><span class="t-meta">${esc(text(row, "time"))} · ${esc(device)}</span><span class="t-meta">Marked by ${esc(text(row, "marked_by") || "employee/device")}</span>${maps}</div></article>`;
   }).join("");
-  return `<section class="stack"><article class="card stack"><p class="t-label">Team attendance</p><h2 class="t-title">Last 7 days</h2><p class="t-meta">Private images are visible to authorized managers for 7 days and then deleted. Tap a photo to open it.</p>${btn(`${icon("refresh", 16)} Refresh`, { id: "refresh-team", kind: "secondary", block: true })}</article>${rows ? `<div class="list">${rows}</div>` : emptyState(icon("users", 28), "No recent team check-ins", "Check-ins from your authorized employees will appear here.")}${evidenceLightbox()}</section>`;
+  return `<section class="stack"><article class="card stack"><p class="t-label">Team attendance</p><h2 class="t-title">Last 7 days</h2><p class="t-meta">Private images are visible to authorized managers for 7 days and then deleted. Tap a photo to open it.</p>${btn(`${icon("refresh", 16)} Refresh`, { id: "refresh-team", kind: "secondary", block: true })}</article>${rows ? `<div class="list">${rows}</div>` : emptyState(icon("users", 28), "No recent team check-ins", "Check-ins from your authorized employees will appear here.")}</section>`;
 }
 
 function leave() {
@@ -699,8 +739,13 @@ function render(next: Screen = screen) {
   if (!isManager() && screen === "enroll") screen = "home";
   if (!hasEmployee() && ["leave", "pay", "profile"].includes(screen)) screen = "home";
   const navActive: Screen = screen === "enroll" ? "profile" : screen;
-  root.innerHTML = `${toastHtml()}<section class="shell hr-shell">${appBar(text(context, "employee_name") || "Employee")}<main class="page">${pages[screen]()}</main>${bottomNavigation("HR", navActive, nav)}</section>`;
+  root.innerHTML = `${toastHtml()}<section class="shell hr-shell">${appBar(text(context, "employee_name") || "Employee")}<main class="page">${pages[screen]()}</main>${bottomNavigation("HR", navActive, nav)}</section>${screen === "team" ? evidenceLightbox() : ""}`;
   bind();
+  const full = document.querySelector<HTMLImageElement>(".evidence-full");
+  if (full && evidenceOpen) {
+    const src = evidenceSrc(evidenceOpen);
+    if (src) full.src = src;
+  }
   if ((screen === "enroll" || screen === "attendance") && cameraOpen && activeStream) attachPreview(activeStream);
   if (screen === "attendance" && !cameraOpen && !cameraStarting && !cameraAttempted && !previewMode) {
     cameraAttempted = true;
@@ -758,6 +803,7 @@ function bind() {
   document.querySelector(".evidence-overlay")?.addEventListener("click", (event) => {
     if (event.target === event.currentTarget) { evidenceOpen = ""; render("team"); }
   });
+  document.querySelector("[data-evidence-panel]")?.addEventListener("click", (event) => event.stopPropagation());
   document.querySelector<HTMLFormElement>("#leave")?.addEventListener("submit", (event) => void submitLeave(event));
   document.querySelector<HTMLFormElement>("#correction")?.addEventListener("submit", (event) => void submitCorrection(event));
   document.querySelector<HTMLFormElement>("#enroll-search")?.addEventListener("submit", (event) => void searchDirectory(event));
@@ -820,7 +866,7 @@ function bind() {
     cameraAttempted = false;
     evidenceOpen = "";
     evidenceLoading = "";
-    for (const key of Object.keys(evidenceCache)) delete evidenceCache[key];
+    clearEvidenceCache();
     enrollEmployee = "";
     enrollCaptures = [];
     enrollConsent = false;
@@ -1043,12 +1089,11 @@ function openAttendanceCamera(): Promise<void> {
 }
 
 async function fetchEvidenceImage(checkin: string): Promise<string> {
-  if (evidenceCache[checkin]) return evidenceCache[checkin];
+  if (evidenceSrc(checkin)) return evidenceSrc(checkin);
   if (!api) throw new Error("Not signed in");
   const image = text(await payload(await api.getAttendanceEvidence(checkin)), "image");
   if (!image) throw new Error("Image unavailable");
-  evidenceCache[checkin] = image;
-  return image;
+  return rememberEvidence(checkin, image);
 }
 
 async function prefetchEvidenceThumbs() {
@@ -1072,7 +1117,7 @@ async function prefetchEvidenceThumbs() {
 
 async function openEvidence(checkin: string) {
   if (!checkin) return;
-  if (evidenceCache[checkin]) { evidenceOpen = checkin; render("team"); return; }
+  if (evidenceSrc(checkin)) { evidenceOpen = checkin; render("team"); return; }
   evidenceLoading = checkin;
   render("team");
   try {
