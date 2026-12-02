@@ -83,6 +83,7 @@ test("submitOnlineSale falls back to the offline queue when the network request 
   assert.equal(result.response?.provisional, true);
   const queued = [...fake.saleHistory.values()].find((row) => row.status === "Queued");
   assert.equal(queued !== undefined, true);
+  assert.equal(queued?.payload.stock_sale_mode, "offline_replay");
 });
 
 test("submitOnlineSale marks the sale Failed and does not queue on a non-network HTTP error", async () => {
@@ -203,4 +204,46 @@ test("syncSaleQueue does not touch payments for any other rejection", async () =
   assert.deepEqual(posted, ["FIRST", "SECOND"]);
   assert.equal(fake.saleHistory.get("SECOND")?.status, "Submitted");
   assert.match(result.error!, /supervisor review/);
+});
+
+
+test("online capture is explicit and a stock rejection remains Failed", async () => {
+  const fake = freshFake();
+  let sent: Record<string, unknown> = {};
+  const fetcher = (async (_url, init) => {
+    sent = JSON.parse(String(init?.body));
+    return { ok: false, status: 417, statusText: "Expectation Failed", text: async () => JSON.stringify({ message: "Insufficient stock" }) };
+  }) as typeof fetch;
+  const core = buildCore(fake, fetcher);
+  assert.equal(core.buildSalePayload({}).stock_sale_mode, "online");
+  const result = await core.submitOnlineSale({ terminal_invoice_id: "BLOCKED", items: [] });
+  assert.equal(result.success, false);
+  assert.equal(sent.stock_sale_mode, "online");
+  assert.equal(fake.saleHistory.get("BLOCKED")?.status, "Failed");
+  assert.equal([...fake.saleHistory.values()].some(r => r.status === "Queued"), false);
+});
+
+test("offline capture stays distinct from an online-password cashier login", async () => {
+  const fake = freshFake();
+  const core = buildCore(fake, (async () => { throw new Error("must not call ERP"); }) as typeof fetch);
+  const result = await core.queueSale({ terminal_invoice_id: "OFFLINE", offline_authenticated: false });
+  assert.equal(result.queued, true);
+  const saved = fake.saleHistory.get("OFFLINE")!;
+  assert.equal(saved.payload.stock_sale_mode, "offline_replay");
+  assert.equal(saved.payload.offline_authenticated, false);
+});
+
+test("a local save failure after an HTTP response never becomes offline success", async () => {
+  const fake = freshFake();
+  const deps = fakeDeps(fake, (async () => ({ok: false, status: 417, statusText: "Rejected", text: async () => JSON.stringify({message: "Insufficient stock"})})) as unknown as typeof fetch);
+  const original = deps.db.saveSaleHistory;
+  deps.db.saveSaleHistory = (...args) => {
+    if (args[1] === "Failed") throw new Error("local disk failure");
+    original(...args);
+  };
+  const core = createSaleRefundCore(deps, createHttpCore(deps), createPosSessionCore(deps));
+  const result = await core.submitOnlineSale({terminal_invoice_id:"LOCAL-FAIL"});
+  assert.equal(result.success, false);
+  assert.match(result.error!, /Retry this same bill/);
+  assert.equal([...fake.saleHistory.values()].some(r => r.status === "Queued"), false);
 });

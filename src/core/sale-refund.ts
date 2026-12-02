@@ -108,6 +108,7 @@ export function createSaleRefundCore(
     if (!localOfflineSessionId && posSession.isOfflineBatchId(requestedOpening)) localOfflineSessionId = requestedOpening.trim();
     if (!localOfflineSessionId && offlineAuthenticated) localOfflineSessionId = identity.offlineBatchId || posSession.getOfflineBatchId(identity.hardwareId);
     return {
+      stock_sale_mode: String(input.stock_sale_mode || "online"),
       terminal_invoice_id: id,
       terminal_id: identity.terminalId,
       hardware_id: identity.hardwareId,
@@ -152,6 +153,7 @@ export function createSaleRefundCore(
   async function queueSale(input: Record<string, unknown>): Promise<{ success: boolean; response: Record<string, unknown> | null; error: string | null; queued: boolean }> {
     let payload: Record<string, unknown>;
     try { payload = await preparedSalePayload(input); } catch (e) { return { success: false, response: null, error: e instanceof Error ? e.message : "Unable to prepare gift voucher.", queued: false }; }
+    payload = { ...payload, stock_sale_mode: "offline_replay" };
     const id = String(payload.terminal_invoice_id);
     const response = buildProvisionalResponse(id, payload);
     deps.db.saveSaleHistory(id, "Queued", payload, response);
@@ -168,13 +170,23 @@ export function createSaleRefundCore(
       deps.db.saveSaleHistory(id, "Failed", payload);
       return { success: false, response: null, error: "ERP URL and API credentials are required." };
     }
+    let response: Response;
+    let rawBody: string;
     try {
       const base = new URL(settings.erpnextUrl).toString().replace(/\/+$/, "");
-      const response = await authFetch(deps, `${base}/api/method/aimatic.offline_pos.api.submit_online_sale`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const rawBody = await response.text();
-      let parsed: { message?: unknown; data?: unknown } = {};
-      try { parsed = JSON.parse(rawBody) as { message?: unknown; data?: unknown }; } catch { /* non-JSON response */ }
-      const result = asRecord(parsed.message) ?? asRecord(parsed.data) ?? {};
+      response = await authFetch(deps, `${base}/api/method/aimatic.offline_pos.api.submit_online_sale`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      rawBody = await response.text();
+    } catch {
+      // Network failure mid-submit: auto-fall back to the offline queue rather than failing the sale.
+      payload = { ...payload, stock_sale_mode: "offline_replay" };
+      const response = buildProvisionalResponse(id, payload);
+      deps.db.saveSaleHistory(id, "Queued", payload, response);
+      return { success: true, response, error: null, queued: true };
+    }
+    let parsed: { message?: unknown; data?: unknown } = {};
+    try { parsed = JSON.parse(rawBody) as { message?: unknown; data?: unknown }; } catch { /* non-JSON response */ }
+    const result = asRecord(parsed.message) ?? asRecord(parsed.data) ?? {};
+    try {
       if (!response.ok) {
         deps.db.saveSaleHistory(id, "Failed", payload, result);
         return { success: false, response: result, error: formatResponseError(response.status, response.statusText, rawBody) };
@@ -182,10 +194,7 @@ export function createSaleRefundCore(
       deps.db.saveSaleHistory(id, "Submitted", payload, result);
       return { success: true, response: result, error: null };
     } catch {
-      // Network failure mid-submit: auto-fall back to the offline queue rather than failing the sale.
-      const response = buildProvisionalResponse(id, payload);
-      deps.db.saveSaleHistory(id, "Queued", payload, response);
-      return { success: true, response, error: null, queued: true };
+      return { success: false, response: result, error: "ERP responded but the bill could not be saved locally. Retry this same bill; do not start a new sale." };
     }
   }
 
@@ -218,7 +227,9 @@ export function createSaleRefundCore(
     let synced = 0; let failed = 0; let error: string | null = null;
     const openingCache = new Map<string, string>();
     for (const sale of deps.db.getQueuedSales()) {
-      const payload = { ...sale.payload };
+      // Only completed Queued sales enter this path; Failed online rejections
+      // are not queued or reclassified. Preserve legacy offline receipts too.
+      const payload: Record<string, unknown> = { ...sale.payload, stock_sale_mode: "offline_replay" };
       try {
         const opening = await openingEntryForQueuedPayload(payload, openingCache);
         if (opening.error || !opening.openingEntry) { failed += 1; error = opening.error || "Unable to prepare POS Opening Entry for queued sale."; break; }
