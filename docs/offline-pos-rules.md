@@ -208,9 +208,9 @@ F6. It is not exempt from cart, catalog or local tax checks. Payment rows with a
 blank method are rejected. Queued sales view their stored local receipt. The
 update does not rewrite sales already queued with a bad row.
 
-## Candidate branch/profile online stock control (not released)
+## Branch/profile online stock control (v3.0.67)
 
-The shared POS core now distinguishes new live sale capture (`stock_sale_mode:
+The shared POS core distinguishes new live sale capture (`stock_sale_mode:
 online`) from completed queued/offline replay (`offline_replay`). Cashier PIN
 login (`offline_authenticated`) is independent. Network failure retains the same
 bill ID and queues an offline replay; an explicit server stock rejection remains
@@ -218,9 +218,8 @@ Failed and editable. A local history-save failure after an HTTP response does no
 become an offline-success fallback. Queued legacy payloads acquire replay mode
 when synchronized without changing their ID, creation time or payment values.
 
-This requires the matching aimatic branch/profile stock-control candidate. Keep
+This requires the matching aimatic branch/profile stock-control backend. Keep
 its checkboxes off until all S7 pilot tills run the updated build and old queues
 are synced. Existing old clients omit capture mode and remain compatible, so the
-backend cannot claim to enforce their online sales. No release is authorized by
-this source change; use the normal product release process. Offline availability
+backend cannot claim to enforce their online sales. Release follows the normal product release process. Offline availability
 is not guaranteed across disconnected tills and stock may still become negative.
