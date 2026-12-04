@@ -283,10 +283,10 @@ function signIn() {
   stopCamera();
   root.innerHTML = `${toastHtml()}<section class="setup"><div class="setup-card">
     <div class="mark">${brandMark()}</div>
-    <div class="stack-sm"><p class="t-label">Aimatic HR</p><h1 class="t-display">Sign in</h1><p class="t-meta">Enter your own ERP email and password. Authorized managers can still select employees for attendance.</p></div>
+    <div class="stack-sm"><p class="t-label">Aimatic HR</p><h1 class="t-display">Sign in</h1><p class="t-meta">Enter your ERP user ID or email and password. Authorized managers can still select employees for attendance.</p></div>
     ${signInError ? `<div class="banner danger" role="alert">${esc(signInError)}</div>` : ""}
     <form id="login-form" class="stack">
-      ${field("Email", `<input id="username" type="email" required autocomplete="username" placeholder="you@example.com">`)}
+      ${field("User ID or email", `<input id="username" type="text" required autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Administrator or you@example.com">`)}
       ${field("Password", `<input id="password" type="password" required autocomplete="current-password" placeholder="ERP password">`)}
       ${btn("Sign in", { kind: "primary", block: true, attrs: 'type="submit"' })}
     </form>
