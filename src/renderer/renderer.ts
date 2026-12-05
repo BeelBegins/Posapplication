@@ -1623,18 +1623,46 @@ function nonCashOverpayMessage():string|null{
 }
 function paidAmount():number{return paymentRows.reduce((s,x)=>s+x.amount,0);}
 function remainingAmount():number{return Math.max(0,money2(payableAmount()-paidAmount()));}
-// Lightweight refresh of the Payable / Tendered / Paid / Remaining / Change figures (no row rebuild).
-function refreshPaymentSummary():void{const input=document.querySelector<HTMLInputElement>("#payment-amount");const tendered=Number(input?.value)||0;const payable=payableAmount(),paid=paidAmount(),remaining=Math.max(0,money2(payable-paid));setCartText("#payment-payable",payable.toFixed(2));setCartText("#payment-tendered",tendered.toFixed(2));setCartText("#payment-allocated",paid.toFixed(2));setCartText("#payment-remaining",remaining.toFixed(2));setCartText("#payment-change",changeDue.toFixed(2));const hint=document.querySelector<HTMLElement>("#payment-amount-hint");if(hint)hint.textContent=`Remaining: ${remaining.toFixed(2)}`;
-  // Payable already nets out the redemption — this row exists so that fact
-  // doesn't disappear the moment the payment dialog covers the cart screen's
-  // own "Loyalty Redeemed" note, which is exactly when cash actually changes hands.
-  const loyaltyAmount=fbrTotalsView().loyaltyAmount;
+// Display only: saved tender is distinct from money applied and unsaved input.
+function paymentDisplayMoney(value:number):string{return value.toLocaleString("en-PK",{minimumFractionDigits:2,maximumFractionDigits:2});}
+function refreshPaymentSummary():void{
+  const payable=payableAmount(),paid=paidAmount(),remaining=Math.max(0,money2(payable-paid));
+  setCartText("#payment-payable",paymentDisplayMoney(payable));
+  setCartText("#payment-tendered",paymentDisplayMoney(paid));
+  setCartText("#payment-allocated",paymentDisplayMoney(Math.min(payable,paid)));
+  setCartText("#payment-remaining",paymentDisplayMoney(remaining));
+  setCartText("#payment-change",paymentDisplayMoney(changeDue));
+  const totals=fbrTotalsView();
+  setCartText("#payment-cart-total",paymentDisplayMoney(totals.grandTotal));
   const loyaltyRow=document.querySelector<HTMLElement>("#payment-loyalty-row");
-  const showLoyaltyRow=appliedBenefits.loyaltyPoints>0&&loyaltyAmount>0.009;
-  if(loyaltyRow)loyaltyRow.hidden=!showLoyaltyRow;
-  if(showLoyaltyRow)setCartText("#payment-loyalty-amount",`-${loyaltyAmount.toFixed(2)}`);
+  if(loyaltyRow)loyaltyRow.hidden=!(appliedBenefits.loyaltyPoints>0&&totals.loyaltyAmount>0.009);
+  setCartText("#payment-loyalty-amount",`−${paymentDisplayMoney(totals.loyaltyAmount)}`);
+  const voucherRow=document.querySelector<HTMLElement>("#payment-voucher-row");
+  if(voucherRow)voucherRow.hidden=!(totals.giftVoucherAmount>0.009);
+  setCartText("#payment-voucher-amount",`−${paymentDisplayMoney(totals.giftVoucherAmount)}`);
+  const empty=document.querySelector<HTMLElement>("#payment-empty");if(empty)empty.hidden=paymentRows.length>0;
+  const pendingAmount=Boolean(document.querySelector<HTMLInputElement>("#payment-amount")?.value.trim());
+  const settled=remaining<=0.0001&&paymentRows.length>0&&!pendingAmount;
+  const dialog=document.querySelector<HTMLDialogElement>("#payment-dialog");if(dialog)dialog.dataset.settled=String(settled);
+  setCartText("#payment-ready-label",pendingAmount?"Add the entered amount first":settled?"Ready to complete":"Add a payment to continue");
+  refreshCashTenderHint();
 }
-function renderPayments():void{refreshPaymentSummary();const box=document.querySelector<HTMLElement>("#payment-rows");if(box){box.replaceChildren(); for(const [i,row] of paymentRows.entries()){const container=document.createElement("div");container.className="payment-row";const text=document.createElement("span");text.textContent=`${row.method}: ${row.amount.toFixed(2)}`;const edit=document.createElement("button");edit.type="button";edit.className="secondary-button";edit.textContent="Edit";edit.onclick=()=>{paymentEditIndex=i; const methodIndex=paymentMethods.findIndex(m=>m.toLowerCase()===row.method.toLowerCase()); if(methodIndex>=0)selectedPaymentMethodIndex=methodIndex; renderPaymentMethods(); const input=document.querySelector<HTMLInputElement>("#payment-amount"); if(input){input.value=String(row.amount); input.focus(); input.select();}};const remove=document.createElement("button");remove.type="button";remove.className="secondary-button";remove.textContent="Remove";remove.onclick=async()=>{paymentRows.splice(i,1);changeDue=0;await persistPayments();renderPayments();};container.append(text,edit,remove);box.append(container);} } }
+function renderPayments():void{
+  refreshPaymentSummary();
+  const box=document.querySelector<HTMLElement>("#payment-rows");if(!box)return;
+  box.replaceChildren();
+  for(const [i,row] of paymentRows.entries()){
+    const container=document.createElement("div");container.className="payment-row";
+    const method=document.createElement("strong");method.className="payment-row-method";method.textContent=row.method;
+    const amount=document.createElement("span");amount.className="payment-row-amount";amount.textContent=`Rs ${paymentDisplayMoney(row.amount)}`;
+    const actions=document.createElement("div");actions.className="payment-row-actions";
+    const edit=document.createElement("button");edit.type="button";edit.className="secondary-button";edit.textContent="Edit";edit.setAttribute("aria-label",`Edit ${row.method} payment`);
+    edit.onclick=()=>{paymentEditIndex=i;const index=paymentMethods.findIndex(m=>m.toLowerCase()===row.method.toLowerCase());if(index>=0)selectedPaymentMethodIndex=index;renderPaymentMethods();const input=document.querySelector<HTMLInputElement>("#payment-amount");if(input){input.value=String(row.amount);input.focus();input.select();}};
+    const remove=document.createElement("button");remove.type="button";remove.className="secondary-button payment-row-remove";remove.textContent="Remove";remove.setAttribute("aria-label",`Remove ${row.method} payment`);
+    remove.onclick=async()=>{paymentRows.splice(i,1);changeDue=0;await persistPayments();renderPayments();};
+    actions.append(edit,remove);container.append(method,amount,actions);box.append(container);
+  }
+}
 
 async function addPayment():Promise<void>{
   const input=document.querySelector<HTMLInputElement>("#payment-amount");
@@ -1663,7 +1691,7 @@ async function addPayment():Promise<void>{
   // "Payment Ready" state and require one more explicit Complete Payment (F6 or
   // click) so a mistyped last split leg has a beat to be caught/edited before it
   // actually submits, instead of instantly vanishing the moment remaining hits 0.
-  if(remainingAmount()<=0.0001){if(msg)msg.textContent="Payment Ready — press F6 or Complete Payment to finish.";document.querySelector<HTMLButtonElement>("#payment-complete")?.focus();return;}
+  if(remainingAmount()<=0.0001){if(msg)msg.textContent="";document.querySelector<HTMLButtonElement>("#payment-complete")?.focus();return;}
   if(msg)msg.textContent="";if(input)input.focus();}
 
 // "Exact Amount" immediately adds whatever is still owed.
@@ -2969,7 +2997,23 @@ function isFoodPandaCreditPrepared(): boolean {
     && paymentRows[0].amount === 0;
 }
 
-function renderPaymentMethods():void{const box=document.querySelector<HTMLElement>("#payment-methods");if(!box)return;box.replaceChildren(...paymentMethods.map((m,i)=>{const b=document.createElement("button");b.type="button";b.className=`secondary-button search-result${i===selectedPaymentMethodIndex?" selected":""}`;if(i<9){const key=document.createElement("span");key.className="payment-method-key";key.textContent=String(i+1);b.append(key);}b.append(document.createTextNode(m));b.onclick=()=>{selectedPaymentMethodIndex=i;renderPaymentMethods();document.querySelector<HTMLInputElement>("#payment-amount")?.focus();};return b;}));}
+function renderPaymentMethods():void{
+  const box=document.querySelector<HTMLElement>("#payment-methods");if(!box)return;
+  box.replaceChildren(...paymentMethods.map((method,i)=>{
+    const b=document.createElement("button");b.type="button";b.className=`secondary-button search-result${i===selectedPaymentMethodIndex?" selected":""}`;
+    b.setAttribute("aria-pressed",String(i===selectedPaymentMethodIndex));
+    const icon=document.createElement("span");icon.className="payment-method-icon";icon.setAttribute("aria-hidden","true");
+    const name=method.toLowerCase();icon.dataset.icon=(paymentMethodTypes[method]??"").toLowerCase()==="cash"?"cash":name.includes("card")?"card":name.includes("bank")?"bank":name.includes("jazz")?"phone":"wallet";
+    b.append(icon);
+    if(i<9){const key=document.createElement("span");key.className="payment-method-key";key.textContent=String(i+1);key.setAttribute("aria-hidden","true");b.append(key);}
+    const label=document.createElement("span");label.className="payment-method-name";label.textContent=method;b.append(label);
+    b.onclick=()=>{selectedPaymentMethodIndex=i;renderPaymentMethods();document.querySelector<HTMLInputElement>("#payment-amount")?.focus();};return b;
+  }));
+  const method=paymentMethods[selectedPaymentMethodIndex]??"";
+  setCartText("#payment-amount-label",(paymentMethodTypes[method]??"").toLowerCase()==="cash"?"Cash received":"Amount received");
+  refreshCashTenderHint();
+}
+
 async function openPayment():Promise<void>{
   // F6 gate: validate the POS session, then require the current cart version to be server-validated.
   if(!cashierSession){cartMessage("Cashier login required.");await showCashierLogin("Cashier login required.");return;}
@@ -3009,7 +3053,7 @@ async function openPayment():Promise<void>{
   // into this fresh session — addPayment() would otherwise silently overwrite
   // that stale row instead of adding a new payment.
   paymentEditIndex=null;
-  renderPaymentMethods();const creditButton=document.querySelector<HTMLButtonElement>("#payment-credit");if(creditButton)creditButton.hidden=!isFoodPandaCreditProfile();const amountInput=document.querySelector<HTMLInputElement>("#payment-amount");if(amountInput)amountInput.value="";const payMsg=document.querySelector<HTMLElement>("#payment-message");if(payMsg)payMsg.textContent="";renderPayments();document.querySelector<HTMLDialogElement>("#payment-dialog")?.showModal();window.setTimeout(()=>amountInput?.focus(),0);}
+  setCartText("#payment-profile",document.querySelector<HTMLElement>("#pos-profile-name")?.textContent??"");renderPaymentMethods();const creditButton=document.querySelector<HTMLButtonElement>("#payment-credit");if(creditButton)creditButton.hidden=!isFoodPandaCreditProfile();const amountInput=document.querySelector<HTMLInputElement>("#payment-amount");if(amountInput)amountInput.value="";const payMsg=document.querySelector<HTMLElement>("#payment-message");if(payMsg)payMsg.textContent="";renderPayments();document.querySelector<HTMLDialogElement>("#payment-dialog")?.showModal();window.setTimeout(()=>amountInput?.focus(),0);}
 function renderCart(): void {
   const container = document.querySelector<HTMLElement>("#cart-rows"); if (!container) return; container.replaceChildren();
   cartLines.forEach((line, index) => { const row = document.createElement("div"); row.setAttribute("role", "button"); row.setAttribute("aria-label", `${line.itemName}, quantity ${line.quantity}, line total ${((line.sellingPrice ?? 0) * line.quantity).toFixed(2)}`); row.tabIndex = -1; const lowStock=line.actualStock !== null&&line.actualStock!==undefined&&line.quantity>line.actualStock; row.className = `cart-row${index === selectedCartIndex ? " selected" : ""}${lowStock?" stock-warning":""}`; const cells = [line.itemCode,line.itemName,line.uom,String(line.quantity),String(line.sellingPrice ?? 0),"0.00",((line.sellingPrice ?? 0) * line.quantity).toFixed(2),`${line.actualStock ?? "—"}${lowStock ? " ⚠" : ""}`,"Remove"]; cells.forEach((text,cellIndex) => { const cell=document.createElement("span");cell.textContent=text;if(cellIndex===7&&lowStock)cell.title="Requested quantity exceeds displayed stock";row.append(cell); }); row.onpointerdown = (event) => event.preventDefault(); row.onclick = () => { selectedCartIndex = index; renderCart(); focusCart(true); }; container.append(row); });
@@ -4921,6 +4965,7 @@ function initializeRenderer(): void {
   document.querySelector<HTMLFormElement>("#quantity-form")?.addEventListener("submit", (event) => { event.preventDefault(); const submitter = event.submitter as HTMLButtonElement | null; if (submitter?.value === "cancel") { document.querySelector<HTMLDialogElement>("#quantity-dialog")?.close(); focusCart(); } else void saveDialogQuantity(); });
   document.querySelector<HTMLDialogElement>("#quantity-dialog")?.addEventListener("cancel", () => focusCart());
   // Payment dialog controls
+  document.querySelector<HTMLButtonElement>('#payment-back')?.addEventListener('click', closePaymentDialog);
   document.querySelector<HTMLButtonElement>('#open-payment')?.addEventListener('click', () => void openPayment());
   document.querySelector<HTMLButtonElement>('#open-benefits')?.addEventListener('click', () => void openBenefitsModern());
   document.querySelector<HTMLButtonElement>('#payment-exact')?.addEventListener('click', () => void addExactAmount());
@@ -5024,6 +5069,8 @@ function initializeRenderer(): void {
         // here, not delegated, or it silently does nothing (the bug where
         // pressing Enter on the Payment screen didn't add the amount).
         if (document.activeElement === document.querySelector('#payment-amount')) { void addPayment(); return; }
+        // Tabbed buttons retain their normal explicit activation (including Back).
+        if (document.activeElement instanceof HTMLButtonElement && document.activeElement.closest('#payment-dialog')) { document.activeElement.click(); return; }
         // Otherwise (e.g. a payment-method tile is keyboard-highlighted via the
         // arrow keys above): move focus to the amount field first, so the very
         // next Enter actually submits it.
