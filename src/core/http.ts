@@ -47,11 +47,57 @@ export function frappeMessageFromBody(body: Record<string, unknown>, fallback = 
   return normalizeErpDisplayText(messages.find(Boolean) || fallback);
 }
 
-// Builds an error message from an already-read body — use when the response body has been consumed elsewhere.
+// Gateway failures say nothing about the cashier's credentials or business rules.
+export function isServerUnavailableStatus(status: number): boolean {
+  return [502, 503, 504, 520, 521, 522, 523, 524, 525, 526].includes(status);
+}
+
+function errorBody(rawBody: string): Record<string, unknown> {
+  try { return asRecord(JSON.parse(rawBody)) ?? {}; } catch { return {}; }
+}
+
+function hasFrappeErrorDetails(body: Record<string, unknown>): boolean {
+  return ["message", "_server_messages", "exception", "exc_type", "exc"].some(key =>
+    typeof body[key] === "string" && Boolean((body[key] as string).trim()));
+}
+
+/** Queue only transport/gateway failures, never a structured ERP rejection. */
+export function isServerUnavailableResponse(status: number, rawBody: string): boolean {
+  return isServerUnavailableStatus(status) && !hasFrappeErrorDetails(errorBody(rawBody));
+}
+
+function isHtmlResponse(text: string): boolean {
+  return /<(?:!doctype\s+html|html|head|body|script|style|div|span)(?:\s|>)/i.test(text);
+}
+
+function readableErrorDetail(text: string): string {
+  // Frappe may put emphasis/links in a real business message. Display its text,
+  // never its tags; a full HTML page is handled separately below.
+  const plain = text.replace(/<\/?[a-z][^>]*>/gi, " ")
+    .replace(/&nbsp;/gi, " ").replace(/&quot;/gi, '\"').replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&amp;/gi, "&")
+    .replace(/[ \t]+/g, " ").trim();
+  return plain.length > 600 ? `${plain.slice(0, 597)}…` : plain;
+}
+
+// Never forward an origin/CDN HTML document into a cashier message or modal.
 export function formatResponseError(status: number, statusText: string, rawBody: string): string {
-  let body: Record<string, unknown> = {};
-  try { body = JSON.parse(rawBody) as Record<string, unknown>; } catch { /* non-JSON response */ }
-  const detail = frappeMessageFromBody(body, rawBody || `HTTP ${status}: ${statusText}`);
+  if (isServerUnavailableResponse(status, rawBody)) {
+    return `HTTP ${status}: Server temporarily unavailable. Please retry shortly.`;
+  }
+  const body = errorBody(rawBody);
+  let detail: string;
+  if (hasFrappeErrorDetails(body)) {
+    detail = frappeMessageFromBody(body);
+    if (/<(?:!doctype\s+html|html|head|body)(?:\s|>)/i.test(detail)) {
+      detail = "Server returned a web page instead of an ERP response. Please retry.";
+    }
+  } else if (isHtmlResponse(rawBody)) {
+    detail = "Server returned a web page instead of an ERP response. Please retry or check the server address.";
+  } else {
+    detail = rawBody || statusText || "Request failed.";
+  }
+  detail = readableErrorDetail(detail);
   return detail.startsWith("HTTP ") ? detail : normalizeErpDisplayText(`HTTP ${status}: ${detail}`);
 }
 
@@ -112,7 +158,7 @@ export function createHttpCore(deps: PosCoreDeps, onVoucherRevision?: (profile: 
       }
       // A proxy reply that means the ERP itself is down (restart, update) is not
       // "online": the till must use its offline path.
-      return { connected: !(response.status >= 502 && response.status <= 504) };
+      return { connected: !isServerUnavailableStatus(response.status) };
     } catch {
       return { connected: false };
     } finally {

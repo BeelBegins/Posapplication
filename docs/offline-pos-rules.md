@@ -212,7 +212,7 @@ update does not rewrite sales already queued with a bad row.
 
 The shared POS core distinguishes new live sale capture (`stock_sale_mode:
 online`) from completed queued/offline replay (`offline_replay`). Cashier PIN
-login (`offline_authenticated`) is independent. Network failure retains the same
+login (`offline_authenticated`) is independent. Network failure or an unstructured gateway response (502–504, 520–526) retains the same
 bill ID and queues an offline replay; an explicit server stock rejection remains
 Failed and editable. A local history-save failure after an HTTP response does not
 become an offline-success fallback. Queued legacy payloads acquire replay mode

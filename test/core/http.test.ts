@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { asRecord, textValue, sameIdentity, unwrapFrappePayload, formatResponseError, frappeMessageFromBody } from "../../src/core/http";
+import { asRecord, textValue, sameIdentity, unwrapFrappePayload, formatResponseError, frappeMessageFromBody, isServerUnavailableResponse } from "../../src/core/http";
 
 test("asRecord accepts plain objects and rejects arrays/primitives/null", () => {
   assert.deepEqual(asRecord({ a: 1 }), { a: 1 });
@@ -45,4 +45,29 @@ test("frappeMessageFromBody reads Frappe _server_messages used by login failures
   };
   assert.equal(frappeMessageFromBody(body, "Sign in failed."), "Invalid credentials");
   assert.equal(frappeMessageFromBody({}, "Sign in failed."), "Sign in failed.");
+});
+
+
+test("gateway HTML becomes a short availability message", () => {
+  const html = '<html><div class="cf-host-status">Host Error</div></html>'.repeat(1000);
+  for (const status of [502, 503, 504, 520, 521, 522, 523, 524, 525, 526]) {
+    assert.equal(isServerUnavailableResponse(status, html), true);
+    const message = formatResponseError(status, "Bad Gateway", html);
+    assert.match(message, /temporarily unavailable/);
+    assert.ok(message.length < 120);
+    assert.doesNotMatch(message, /<|cf-host/);
+  }
+});
+
+test("structured ERP errors remain rejections even on a gateway status", () => {
+  const body = JSON.stringify({ message: "Insufficient <b>stock</b>" });
+  assert.equal(isServerUnavailableResponse(503, body), false);
+  assert.equal(formatResponseError(503, "Unavailable", body), "HTTP 503: Insufficient stock");
+  for (const status of [401, 403, 417, 500]) assert.equal(isServerUnavailableResponse(status, "<html>Error</html>"), false);
+});
+
+test("other HTML pages are hidden and unexpected error bodies are bounded", () => {
+  assert.doesNotMatch(formatResponseError(500, "Error", '<div class="cf-error">Error</div>'), /<|cf-error/);
+  assert.equal(formatResponseError(500, "Error", "null"), "HTTP 500: null");
+  assert.ok(formatResponseError(500, "Error", "x".repeat(10000)).length < 620);
 });

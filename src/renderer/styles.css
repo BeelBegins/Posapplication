@@ -652,10 +652,11 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .shortcut-bar { padding: 8px 16px; background: var(--color-header); color: var(--color-accent-on-dark); font-size:.76rem; }
 button:active { transform: translateY(1px); }
 dialog input:focus-visible,dialog select:focus-visible,dialog textarea:focus-visible { outline: 3px solid color-mix(in srgb,var(--color-accent) 55%,transparent); outline-offset: 1px; }
-.app-message-dialog { width: min(480px, 90vw); }
+.app-message-dialog { width: min(480px, 90vw); max-height: calc(100dvh - 32px); overflow: hidden; }
+.app-message-dialog[open] { display: flex; flex-direction: column; }
 .app-message-dialog h3 { margin: 0 0 12px; }
-.app-message-dialog #app-message-text { margin: 0 0 18px; white-space: pre-wrap; line-height: 1.5; color: var(--color-text); }
-.app-message-dialog .form-actions { justify-content: flex-end; }
+.app-message-dialog #app-message-text { margin: 0 0 18px; white-space: pre-wrap; line-height: 1.5; color: var(--color-text); min-height: 0; overflow-y: auto; overflow-wrap: anywhere; }
+.app-message-dialog .form-actions { justify-content: flex-end; flex-shrink: 0; }
 .void-reason-dialog textarea { display: block; width: 100%; margin-top: 7px; padding: 9px 12px; border: 1px solid var(--color-border-strong); border-radius: 8px; font: inherit; resize: vertical; }
 .void-reason-dialog #void-reason-message:empty { display: none; }
 

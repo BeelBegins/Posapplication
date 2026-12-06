@@ -59,7 +59,7 @@ No complete accessibility-compliance claim is made.
 ## Verification
 
 - POS Electron build passed.
-- 222 existing/focused tests passed, including four new summary invariants.
+- 227 shared/focused tests passed, including four summary invariants and gateway recovery coverage.
 - Browser: real add/edit/remove, partial-payment guard, noncash overpay, cash
   ceiling, Exact amount, unsaved-amount guard, explicit F6, Esc, Back via Enter,
   arrow and number method selection; no JavaScript errors.
@@ -70,4 +70,4 @@ No complete accessibility-compliance claim is made.
 
 Run `node scripts/preview-f6-payment.cjs` for the local sample preview (default
 127.0.0.1:8926). It has connect-src none and never connects to ERP. Production
-code/release/main branch remains unchanged. User review precedes release.
+release v3.0.69 includes the user-approved design and server-disconnect recovery. The sample preview never submits real bills.

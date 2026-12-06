@@ -247,3 +247,44 @@ test("a local save failure after an HTTP response never becomes offline success"
   assert.match(result.error!, /Retry this same bill/);
   assert.equal([...fake.saleHistory.values()].some(r => r.status === "Queued"), false);
 });
+
+
+test("gateway outage queues and replays the same bill once", async () => {
+  const fake = freshFake();
+  const posted: Record<string, unknown>[] = [];
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
+    if (!String(url).includes("submit_online_sale")) return new Response(JSON.stringify({ message: "terminal@example.com" }), { status: 200 });
+    posted.push(JSON.parse(String(init?.body)));
+    return posted.length === 1
+      ? new Response('<html><div class="cf-host-status">Host Error</div></html>', { status: 502 })
+      : new Response(JSON.stringify({ message: { pos_invoice: "INV-RECOVERED" } }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const deps = fakeDeps(fake, fetchImpl);
+  deps.db.getQueuedSales = () => [...fake.saleHistory.entries()].filter(([,row]) => row.status === "Queued").map(([id,row]) => ({ terminalInvoiceId: id, createdAt: "", payload: row.payload, response: row.response }));
+  const core = createSaleRefundCore(deps, createHttpCore(deps), createPosSessionCore(deps));
+  const result = await core.submitOnlineSale({ terminal_invoice_id: "T1:gateway-bill", opening_entry: "OPEN-1", estimated_total: 500, items: [] });
+  assert.equal(result.success, true);
+  assert.equal(result.queued, true);
+  assert.equal(fake.saleHistory.get("T1:gateway-bill")?.status, "Queued");
+  assert.equal(fake.saleHistory.get("T1:gateway-bill")?.payload.stock_sale_mode, "offline_replay");
+  assert.equal((await core.syncSaleQueue()).synced, 1);
+  assert.equal(fake.saleHistory.get("T1:gateway-bill")?.status, "Submitted");
+  assert.equal((await core.syncSaleQueue()).synced, 0);
+  assert.deepEqual(posted.map(p => p.terminal_invoice_id), ["T1:gateway-bill", "T1:gateway-bill"]);
+});
+
+test("only gateway outages queue; ERP and permission rejections stay failed", async () => {
+  for (const [status, body, shouldQueue] of [
+    [503, "<html>Unavailable</html>", true], [504, "timeout", true], [521, "origin down", true], [524, "timeout", true],
+    [401, "<html>Unauthorized</html>", false], [403, "<html>Forbidden</html>", false],
+    [417, JSON.stringify({ message: "Insufficient stock" }), false],
+    [503, JSON.stringify({ message: "Permission denied" }), false], [500, "Server exception", false]
+  ] as const) {
+    const fake = freshFake();
+    const core = buildCore(fake, (async () => new Response(body, { status })) as typeof fetch);
+    const result = await core.submitOnlineSale({ terminal_invoice_id: "T1:reject-test", items: [] });
+    assert.equal(Boolean(result.queued), shouldQueue, String(status));
+    assert.equal(fake.saleHistory.get("T1:reject-test")?.status, shouldQueue ? "Queued" : "Failed");
+    assert.doesNotMatch(result.error ?? "", /<html>/);
+  }
+});

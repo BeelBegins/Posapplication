@@ -20,7 +20,7 @@ const answer = (status: number, body: unknown = {}) => async () => new Response(
 
 test("only HTTP 401 reports the terminal key as rejected", async () => {
   assert.equal((await core(answer(401)).testApiAuthentication()).rejected, true);
-  for (const status of [403, 417, 500, 502, 503, 504]) {
+  for (const status of [403, 417, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526]) {
     const result = await core(answer(status)).testApiAuthentication();
     assert.deepEqual([result.success, result.rejected], [false, false], `HTTP ${status}`);
   }
@@ -39,7 +39,7 @@ test("a good reply signs in", async () => {
 });
 
 test("gateway errors count as offline so the till uses its offline path", async () => {
-  for (const status of [502, 503, 504]) assert.equal((await core(answer(status)).testServerReachability()).connected, false, `HTTP ${status}`);
+  for (const status of [502, 503, 504, 520, 521, 522, 523, 524, 525, 526]) assert.equal((await core(answer(status)).testServerReachability()).connected, false, `HTTP ${status}`);
   for (const status of [200, 401, 403, 500]) assert.equal((await core(answer(status)).testServerReachability()).connected, true, `HTTP ${status}`);
 });
 

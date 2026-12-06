@@ -2,7 +2,7 @@ import { createGiftVoucherCore } from "./gift-voucher";
 import type { PosCoreDeps } from "./types";
 import type { createHttpCore } from "./http";
 import type { createPosSessionCore } from "./pos-session";
-import { asRecord, textValue, formatResponseError, getResponseError } from "./http";
+import { asRecord, textValue, formatResponseError, getResponseError, isServerUnavailableResponse } from "./http";
 import { authFetch, hasUsableCredentials } from "./auth-fetch";
 import type { HeldSaleInput, SalesHistoryFilter } from "../db/database";
 import { clampRejectedNonCashPayment, parseNonCashOverpayRejection, type SalePaymentRow } from "../domain/non-cash-overpay";
@@ -149,15 +149,20 @@ export function createSaleRefundCore(
     };
   }
 
-  // Persist a completed-offline sale to the queue (status "Queued"); it replays to the server on reconnect.
-  async function queueSale(input: Record<string, unknown>): Promise<{ success: boolean; response: Record<string, unknown> | null; error: string | null; queued: boolean }> {
-    let payload: Record<string, unknown>;
-    try { payload = await preparedSalePayload(input); } catch (e) { return { success: false, response: null, error: e instanceof Error ? e.message : "Unable to prepare gift voucher.", queued: false }; }
+  // Same durable receipt/id for a thrown network error or confirmed gateway outage.
+  function queuePreparedPayload(payload: Record<string, unknown>) {
     payload = { ...payload, stock_sale_mode: "offline_replay" };
     const id = String(payload.terminal_invoice_id);
     const response = buildProvisionalResponse(id, payload);
     deps.db.saveSaleHistory(id, "Queued", payload, response);
     return { success: true, response, error: null, queued: true };
+  }
+
+  // Persist a completed-offline sale to the queue (status "Queued"); it replays to the server on reconnect.
+  async function queueSale(input: Record<string, unknown>): Promise<{ success: boolean; response: Record<string, unknown> | null; error: string | null; queued: boolean }> {
+    let payload: Record<string, unknown>;
+    try { payload = await preparedSalePayload(input); } catch (e) { return { success: false, response: null, error: e instanceof Error ? e.message : "Unable to prepare gift voucher.", queued: false }; }
+    return queuePreparedPayload(payload);
   }
 
   async function submitOnlineSale(input: Record<string, unknown>): Promise<{ success: boolean; response: Record<string, unknown> | null; error: string | null; queued?: boolean }> {
@@ -178,10 +183,10 @@ export function createSaleRefundCore(
       rawBody = await response.text();
     } catch {
       // Network failure mid-submit: auto-fall back to the offline queue rather than failing the sale.
-      payload = { ...payload, stock_sale_mode: "offline_replay" };
-      const response = buildProvisionalResponse(id, payload);
-      deps.db.saveSaleHistory(id, "Queued", payload, response);
-      return { success: true, response, error: null, queued: true };
+      return queuePreparedPayload(payload);
+    }
+    if (!response.ok && isServerUnavailableResponse(response.status, rawBody)) {
+      return queuePreparedPayload(payload);
     }
     let parsed: { message?: unknown; data?: unknown } = {};
     try { parsed = JSON.parse(rawBody) as { message?: unknown; data?: unknown }; } catch { /* non-JSON response */ }
