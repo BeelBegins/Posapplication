@@ -6,7 +6,7 @@ Long-lived ERPNext API keys and API secrets must not be embedded in an APK. They
 
 Retail POS Android no longer accepts or stores operator-supplied terminal credentials. Its API Key/API Secret controls are removed from the packaged Android HTML. Electron independently retains terminal-token credentials for desktop operation.
 
-Restaurant and Sales profiles require authenticated staff sessions. Shopping requires a restricted customer session. Their profiles cannot select `terminal-token` authentication.
+Restaurant and Sales profiles require authenticated staff sessions. Their profiles cannot select `terminal-token` authentication.
 
 ## Implemented Android POS flow
 
@@ -27,9 +27,6 @@ The device proof is not an API key/API secret and cannot authenticate a cashier.
 Electron continues using its established terminal-token path and optional first-run provisioning. Android must never fall back to those credentials. Shared request code selects one explicit authentication mode:
 
 - `terminal-token` for Electron;
-- `user-session` for employee Android products;
-- `customer-session` for Shopping.
+- `user-session` for employee Android products.
 
 See [Android device and cashier authentication](android-authentication.md) for enrollment, callback, storage, revocation, and validation details.
-
-The Shopping build must never contain terminal credentials, internal ERPNext users, unrestricted Resource API access, or administrative data.

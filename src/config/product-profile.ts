@@ -1,8 +1,8 @@
 import profilesJson from "./product-profiles.json";
 
-export type ProductId = "pos" | "restaurant" | "sales" | "shopping" | "stock-receiving" | "hr";
+export type ProductId = "pos" | "restaurant" | "sales" | "stock-receiving" | "hr";
 export type AppPlatform = "electron" | "capacitor" | "web";
-export type AuthenticationMode = "terminal-token" | "user-session" | "customer-session";
+export type AuthenticationMode = "terminal-token" | "user-session";
 export type AndroidOrientation = "sensorPortrait" | "sensorLandscape" | "unspecified";
 
 export interface ProductProfile {

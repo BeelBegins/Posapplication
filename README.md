@@ -7,7 +7,6 @@ Frappe/ERPNext app.
 | --- | --- | --- |
 | **POS** | Windows (Electron), Android | Online-first retail terminal with offline sale queue |
 | **Sales** | Android | Mobile order-taking (OAuth PKCE) |
-| **Shopping** | Android, web PWA | Customer catalogue / COD / store pickup |
 | **Restaurant** | Android | Waiter shell (published APK; demo paths must not go to Play production) |
 
 Current package version is in [`package.json`](package.json) (today **3.0.22**).
@@ -24,8 +23,6 @@ Typical assets per tag:
 - `Aimatic-POS-App-<version>.apk`
 - `Aimatic-Restaurant-App-<version>.apk`
 - `Aimatic-Sales-App-<version>.apk`
-- `Aimatic-Shopping-App-<version>.apk`
-- `Aimatic-Shopping-Web-<version>.zip`
 
 ## Hard rules
 
@@ -46,7 +43,7 @@ npm run dev          # Electron POS watch + run
 ```
 
 Android / web product builds use `npm run android:<product>:apk`,
-`android:<product>:aab`, and `build:shopping:web` — see
+and `android:<product>:aab` — see
 [`docs/build-profiles.md`](docs/build-profiles.md).
 
 ## Server

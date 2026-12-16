@@ -15,9 +15,9 @@ export function statusBadge(label: string, tone: UiTone = "neutral"): string {
 }
 
 // `icon` is deliberately NOT escaped here (unlike title/detail/label below) - every existing
-// caller (this file's own emptyState() calls across Sales and Shopping) only ever passes a
-// plain single Unicode character or a short string with no `&<>'"` in it, so this is safe, and
-// it lets Shopping pass real inline-SVG markup from icon() below.
+// caller (this file's own emptyState() calls across Sales) only ever passes a plain single
+// Unicode character or a short string with no `&<>'"` in it, so this is safe, and it lets
+// callers pass real inline-SVG markup from icon() below.
 export function emptyState(icon: string, title: string, detail: string, action?: { label:string; attribute:string }): string {
   return `<div class="ui-empty"><span aria-hidden="true">${icon}</span><h2>${escapeHtml(title)}</h2><p>${escapeHtml(detail)}</p>${action?`<button class="primary" ${action.attribute}>${escapeHtml(action.label)}</button>`:""}</div>`;
 }

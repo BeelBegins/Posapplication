@@ -32,17 +32,6 @@
     "authentication": "user-session",
     "features": ["sales-ordering"]
   },
-  "shopping": {
-    "id": "shopping",
-    "name": "Ai Matic Shopping",
-    "enabled": true,
-    "platforms": ["capacitor", "web"],
-    "androidAppId": "com.beelbegins.aimaticshopping",
-    "androidOrientation": "sensorPortrait",
-    "storageNamespace": "aimatic-shopping",
-    "authentication": "customer-session",
-    "features": ["customer-shopping"]
-  },
   "stock-receiving": {
     "id": "stock-receiving",
     "name": "Ai Matic Stock Receiving",

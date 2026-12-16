@@ -10,7 +10,6 @@ const assetNames: Record<string, string> = {
   pos: "Aimatic-POS-App-",
   restaurant: "Aimatic-Restaurant-App-",
   sales: "Aimatic-Sales-App-",
-  shopping: "Aimatic-Shopping-App-",
   "stock-receiving": "Aimatic-Stock-Receiving-App-",
   hr: "Aimatic-HR-App-",
 };
