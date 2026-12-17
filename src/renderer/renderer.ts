@@ -2383,6 +2383,11 @@ function todayDateInputValue():string{
   const day=String(d.getDate()).padStart(2,"0");
   return `${d.getFullYear()}-${m}-${day}`;
 }
+// Date boxes hold the till's local calendar day, but rows are stored in UTC. Convert the
+// local day's start and end, or sales made near midnight fall outside "today".
+function historyDateRange(from:string,to:string):{dateFrom:string;dateTo:string}{
+  return {dateFrom:from?new Date(`${from}T00:00:00`).toISOString():"",dateTo:to?new Date(`${to}T23:59:59.999`).toISOString():""};
+}
 async function openSalesHistory():Promise<void>{
   showScreen("sales-history");
   const search=document.querySelector<HTMLInputElement>("#history-search");
@@ -2477,7 +2482,7 @@ async function renderVoidHistory():Promise<void>{
   const from=document.querySelector<HTMLInputElement>("#history-from")?.value??""; const to=document.querySelector<HTMLInputElement>("#history-to")?.value??"";
   if(msg)msg.textContent="Loading…";
   let result:Awaited<ReturnType<typeof window.posAPI.listVoidLog>>;
-  try{result=await window.posAPI.listVoidLog({dateFrom:from?new Date(`${from}T00:00:00`).toISOString():"",dateTo:to?new Date(`${to}T23:59:59.999`).toISOString():""});}
+  try{result=await window.posAPI.listVoidLog(historyDateRange(from,to));}
   catch{if(msg)msg.textContent="Unable to load void log.";return;}
   const events=search?result.events.filter((e)=>[e.cashierUser,e.cashierName,e.customer,e.reason??"",...e.lines.flatMap((l)=>[l.itemCode,l.itemName])].join(" ").toLowerCase().includes(search)):result.events;
   const total=events.reduce((sum,e)=>sum+e.totalAmount,0);
@@ -2510,7 +2515,7 @@ async function renderSalesHistory():Promise<void>{
   const to=search?"":toInput?.value??"";
   if(msg)msg.textContent="Loading…";
   let rows:SalesHistoryRow[]=[];
-  try{rows=await window.posAPI.listSalesHistory({search,dateFrom:from?`${from}T00:00:00.000Z`:"",dateTo:to?`${to}T23:59:59.999Z`:"",limit:50,offset:0});}
+  try{rows=await window.posAPI.listSalesHistory({search,...historyDateRange(from,to),limit:50,offset:0});}
   catch{if(msg)msg.textContent="Unable to load sales history.";return;}
   if(msg)msg.textContent="";
   if(!rows.length){list.replaceChildren(Object.assign(document.createElement("div"),{className:"op-empty",textContent:"No matching sales."}));return;}
