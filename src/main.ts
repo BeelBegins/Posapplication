@@ -61,7 +61,15 @@ const voucherRealtime = createVoucherRealtime({
   reconcile: core.syncGiftVoucherCriteria,
   invalidate: core.handleGiftVoucherInvalidation
 });
-const runtimeInfo = createPlatformService("electron", "pos");
+// Microsoft Store (MSIX/AppX) installs: Electron sets process.windowsStore.
+// The Store owns updates there, so the GitHub self-updater and the
+// "install this version" downloader are switched off (Store policy 10.2).
+const isStoreBuild = process.windowsStore === true;
+const STORE_UPDATE_MESSAGE = "Updates for this app are delivered by Microsoft Store.";
+const baseRuntimeInfo = createPlatformService("electron", "pos");
+const runtimeInfo = isStoreBuild
+  ? { ...baseRuntimeInfo, capabilities: { ...baseRuntimeInfo.capabilities, selfUpdate: false } }
+  : baseRuntimeInfo;
 
 interface MainWindowState {
   fullscreen: boolean;
@@ -790,6 +798,7 @@ function applyUpdateFeed(): void {
   }
 }
 function setupAutoUpdater(): void {
+  if (isStoreBuild) return;
   if (autoUpdaterReady) { applyUpdateFeed(); return; }
   autoUpdaterReady = true;
   // Download production updates in the background. Previously the updater was
@@ -810,6 +819,7 @@ function setupAutoUpdater(): void {
 
 // Download a chosen release's installer and launch it (works for any version, incl. rollback).
 async function installRelease(input: Record<string, unknown>): Promise<{ ok: boolean; error: string | null }> {
+  if (isStoreBuild) return { ok: false, error: STORE_UPDATE_MESSAGE };
   const exeName = textValue(input, "exeName") || `pos-setup-${Date.now()}.exe`;
   const token = (getMeta("github_update_token") || "").trim();
   const url = token ? textValue(input, "exeApiUrl") : textValue(input, "exeUrl"); // private repos must use the asset API URL + token
@@ -905,7 +915,35 @@ function createMainWindow(): void {
   });
 }
 
+// One POS process per machine: a second copy would share the same SQLite
+// sale queue. A second launch just brings the existing till forward.
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    const win = mainWindowRef;
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
+}
+
+// Never let any window navigate away from the bundled app or open new
+// Electron windows; http(s) links go to the system browser instead.
+app.on("web-contents-created", (_event, contents) => {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, url) => {
+    if (!url.startsWith("file://")) event.preventDefault();
+  });
+});
+
 app.whenReady().then(() => {
+  if (!hasSingleInstanceLock) return;
   initDatabase();
   void core.syncGiftVoucherCriteria().then(() => voucherRealtime.configure()).catch(() => {});
   console.log(`Hardware ID: ${getOrCreateHardwareId()}`);
@@ -1042,14 +1080,17 @@ app.whenReady().then(() => {
   ipcMain.handle("shift:history-get", (_event, openingEntry) => getShiftHistory(String(openingEntry ?? "")));
   ipcMain.handle("update:current-version", () => app.getVersion());
   ipcMain.handle("update:check", async () => {
+    if (isStoreBuild) return { ok: false, error: STORE_UPDATE_MESSAGE };
     try { setupAutoUpdater(); await autoUpdater.checkForUpdates(); return { ok: true, error: null }; }
     catch (e) { const msg = e instanceof Error ? e.message : "Update check failed"; sendUpdateStatus("error", { error: msg }); return { ok: false, error: msg }; }
   });
   ipcMain.handle("update:download", async () => {
+    if (isStoreBuild) return { ok: false, error: STORE_UPDATE_MESSAGE };
     try { await autoUpdater.downloadUpdate(); return { ok: true, error: null }; }
     catch (e) { const msg = e instanceof Error ? e.message : "Download failed"; sendUpdateStatus("error", { error: msg }); return { ok: false, error: msg }; }
   });
   ipcMain.handle("update:install", () => {
+    if (isStoreBuild) return { ok: false };
     sendUpdateStatus("installing");
     autoUpdater.autoRunAppAfterInstall = true;
     autoUpdater.quitAndInstall(false, true);
@@ -1057,7 +1098,7 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("update:save-token", (_event, token) => { setMeta("github_update_token", String(token ?? "").trim()); applyUpdateFeed(); return { ok: true }; });
   ipcMain.handle("update:token-set", () => Boolean((getMeta("github_update_token") || "").trim()));
-  ipcMain.handle("releases:list", () => core.listReleases());
+  ipcMain.handle("releases:list", () => isStoreBuild ? { releases: [], error: STORE_UPDATE_MESSAGE } : core.listReleases());
   ipcMain.handle("releases:install", (_event, input) => installRelease(asRecord(input) ?? {}));
   ipcMain.handle("admin:authorize-action", (_event, input) => authorizePosAdminAction(asRecord(input) ?? {}));
   ipcMain.handle("admin:consume-action", (_event, input) => consumePosAdminAction(asRecord(input) ?? {}));
@@ -1068,7 +1109,7 @@ app.whenReady().then(() => {
   setupAutoUpdater();
   // Check on every packaged-app launch. Development builds have no installed
   // update metadata and must not attempt to use electron-updater.
-  if (app.isPackaged) {
+  if (app.isPackaged && !isStoreBuild) {
     setTimeout(() => {
       void autoUpdater.checkForUpdates().catch((e: unknown) => {
         sendUpdateStatus("error", {

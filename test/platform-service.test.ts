@@ -11,4 +11,6 @@ test("Electron and Capacitor expose isolated capabilities", () => {
   assert.equal(capacitor.capabilities.desktopPrinting, false);
   assert.equal(capacitor.capabilities.androidPrinting, true);
   assert.equal(capacitor.capabilities.cameraScanner, true);
+  assert.equal(electron.capabilities.selfUpdate, true);
+  assert.equal(capacitor.capabilities.selfUpdate, false);
 });

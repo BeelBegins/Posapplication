@@ -8,7 +8,8 @@ const capabilities: Record<AppPlatform, PlatformCapabilities> = {
     keyboardShortcuts: true,
     androidPrinting: false,
     cameraScanner: false,
-    pushNotifications: false
+    pushNotifications: false,
+    selfUpdate: true
   },
   capacitor: {
     desktopPrinting: false,
@@ -16,7 +17,8 @@ const capabilities: Record<AppPlatform, PlatformCapabilities> = {
     keyboardShortcuts: false,
     androidPrinting: true,
     cameraScanner: true,
-    pushNotifications: false
+    pushNotifications: false,
+    selfUpdate: false
   },
   web: {
     desktopPrinting: false,
@@ -24,7 +26,8 @@ const capabilities: Record<AppPlatform, PlatformCapabilities> = {
     keyboardShortcuts: false,
     androidPrinting: false,
     cameraScanner: false,
-    pushNotifications: false
+    pushNotifications: false,
+    selfUpdate: false
   }
 };
 

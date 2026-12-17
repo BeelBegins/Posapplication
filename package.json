@@ -31,6 +31,7 @@
     "obfuscate": "node scripts/obfuscate.cjs",
     "dist": "npm run build && electron-builder --win nsis",
     "dist:protected": "npm run build && npm run obfuscate && electron-builder --win nsis",
+    "dist:store": "npm run build && electron-builder --win appx --publish never",
     "release": "npm run build && electron-builder --win nsis --publish never && dotenv -e .env -- node scripts/publish-github-release.cjs",
     "pack:dir": "npm run build && electron-builder --dir",
     "dev": "concurrently \"tsc --watch\" \"wait-on dist/main.js && set ELECTRON_RUN_AS_NODE=&& electron .\"",
@@ -107,7 +108,8 @@
           ]
         }
       ],
-      "artifactName": "Aimatic-POS-App-Setup-${version}.${ext}"
+      "artifactName": "Aimatic-POS-App-Setup-${version}.${ext}",
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
@@ -117,6 +119,19 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "runAfterFinish": true
+    },
+    "appx": {
+      "applicationId": "AimaticPOS",
+      "displayName": "Aimatic POS",
+      "identityName": "aimatic.tech.AimaticPOS",
+      "publisher": "CN=079EDC7E-3FE2-4202-9431-6409940A5945",
+      "publisherDisplayName": "aimatic.tech",
+      "backgroundColor": "#281e1c",
+      "languages": [
+        "en-US"
+      ],
+      "addAutoLaunchExtension": false,
+      "artifactName": "Aimatic-POS-App-Store-${version}.${ext}"
     }
   }
 }

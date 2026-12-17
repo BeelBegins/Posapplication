@@ -10,7 +10,7 @@ Frappe/ERPNext app.
 | **Shopping** | Android, web PWA | Customer catalogue / COD / store pickup |
 | **Restaurant** | Android | Waiter shell (published APK; demo paths must not go to Play production) |
 
-Current package version is in [`package.json`](package.json) (today **3.0.22**).
+Current package version is in [`package.json`](package.json) (today **3.0.69**).
 Every push to `main` builds and publishes all products to a GitHub Release
 `v<version>` — bump that version before release pushes.
 
@@ -65,6 +65,7 @@ product-specific) methods — not broad Desk DocPerm as the primary contract.
 - [FBR / refund rules](docs/fbr-refund-rules.md)
 - [Android authentication](docs/android-authentication.md)
 - [API contracts](docs/api-contracts.md)
+- [Microsoft Store (MSIX)](docs/microsoft-store.md)
 
 ## Offline gift vouchers
 

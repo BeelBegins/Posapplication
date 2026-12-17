@@ -3589,6 +3589,16 @@ function setupUpdateUi(): void {
   if (loginUpdate) loginUpdate.hidden = isCapacitorRuntime(); // Android updates ship as a new APK
   const setStatus = (msg: string) => { if (statusEl) statusEl.textContent = msg; setText("#cashier-login-update-status", msg); };
   window.posAPI.getAppVersion().then((v) => { setText("#app-version", v); setText("#cashier-login-version", v); }).catch(() => {/* ignore */});
+  // Microsoft Store builds: the Store owns updates, so hide every self-update
+  // control (check/download/install, version picker, GitHub token) and say so.
+  void window.posAPI.getRuntimeInfo().then((runtime) => {
+    if (runtime.capabilities.selfUpdate !== false || isCapacitorRuntime()) return;
+    for (const sel of ["#check-update", "#download-update", "#install-update", "#show-releases", "#releases-list", "#update-notes", "#cashier-login-check-update", "#cashier-login-install-update"]) {
+      const el = document.querySelector<HTMLElement>(sel); if (el) { el.hidden = true; el.style.display = "none"; }
+    }
+    const tokenBlock = document.querySelector<HTMLElement>("#update-token")?.closest<HTMLElement>("details"); if (tokenBlock) tokenBlock.style.display = "none";
+    setStatus("Updates for this app are delivered by Microsoft Store.");
+  }).catch(() => {/* ignore */});
   window.posAPI.isUpdateTokenSet().then((set) => setText("#update-token-status", set ? "A token is saved (private-repo mode)." : "No token saved (public repo).")).catch(() => {/* ignore */});
 
   window.posAPI.onUpdateStatus((p) => {

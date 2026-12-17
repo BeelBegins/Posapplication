@@ -1,0 +1,27 @@
+name: Build Microsoft Store package (MSIX)
+
+# Manual only: Store packages go to Partner Center by hand, not to GitHub
+# Releases, and must not run on every push to main.
+on:
+  workflow_dispatch:
+
+jobs:
+  appx:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Build unsigned MSIX for Partner Center (Store signs it)
+        shell: pwsh
+        run: npx electron-builder --win appx --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-store-package
+          path: dist-installer/*.appx
+          if-no-files-found: error
