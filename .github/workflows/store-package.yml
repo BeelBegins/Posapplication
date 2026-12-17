@@ -5,6 +5,9 @@ name: Build Microsoft Store package (MSIX)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   appx:
     runs-on: windows-latest
@@ -25,3 +28,50 @@ jobs:
           name: microsoft-store-package
           path: dist-installer/*.appx
           if-no-files-found: error
+
+  # The normal GitHub installer, for testing only: nothing is published, so no
+  # till updates to it. Installs it over the latest release to prove that an
+  # existing till keeps its settings and database.
+  exe-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --win nsis --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-exe-test
+          path: dist-installer/*.exe
+          if-no-files-found: error
+      - name: Upgrade test over the latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh release download --pattern '*Setup*.exe' --dir released
+          $app = "$env:ProgramFiles\Aimatic POS App\Aimatic POS App.exe"
+          function Install($file) {
+            $p = Start-Process (Resolve-Path $file).Path -ArgumentList '/S' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
+            if (!(Test-Path $app)) { throw "Not installed at $app" }
+          }
+          Install (Get-ChildItem released/*.exe).FullName
+          node scripts/smoke-packaged-app.mjs $app 33 seed
+          Install (Get-ChildItem dist-installer/*Setup*.exe).FullName
+          node scripts/smoke-packaged-app.mjs $app 45 expect
+          $entries = @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Aimatic POS App*')
+          if ($entries.Count -ne 1) { throw "Expected one installed copy, found $($entries.Count)" }
+          Write-Host 'Upgrade test passed'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: upgrade-test-screenshots
+          path: smoke-*.png
+          if-no-files-found: ignore
