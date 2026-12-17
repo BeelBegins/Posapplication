@@ -1,4 +1,4 @@
-import { mock } from "node:test";
+import Module from "node:module";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -11,7 +11,14 @@ import path from "node:path";
 // This must run before the require() below — see docs/architecture.md's Electron
 // security model for why database.ts can't be imported outside a real/mocked Electron.
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-db-test-"));
-mock.module("electron", { namedExports: { app: { getPath: () => tmpDir } } });
+// node:test's mock.module() cannot be used: it rejects Electron's own "electron"
+// module format on Node 24 (Electron 40+), so stub the CommonJS loader instead.
+const loader = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };
+const originalLoad = loader._load;
+loader._load = function (request: string, ...rest: unknown[]): unknown {
+  if (request === "electron") return { app: { getPath: () => tmpDir } };
+  return originalLoad.call(this, request, ...rest);
+};
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const db = require("../../src/db/database") as typeof import("../../src/db/database");
