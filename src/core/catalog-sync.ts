@@ -332,9 +332,11 @@ export function createCatalogSyncCore(deps: PosCoreDeps, http: ReturnType<typeof
       const doFull = mode === "full" || !cursor || isFullDue("fbr_config_last_full_sync");
       let start = 0;
       let fee = 0;
+      let fbrEnabled: boolean | null = null;
       const rows: Record<string, unknown>[] = [];
       for (;;) {
         const q = new URLSearchParams({ limit_start: String(start), limit_page_length: "500" });
+        if (settings.posProfile) q.set("pos_profile", settings.posProfile);
         if (!doFull && cursor) q.set("modified_after", cursor);
         const r = await authFetch(deps, `${base}/api/method/aimatic.offline_pos.api.get_pos_fbr_item_config?${q}`);
         if (!r.ok) throw new Error(await getResponseError(r));
@@ -343,10 +345,11 @@ export function createCatalogSyncCore(deps: PosCoreDeps, http: ReturnType<typeof
         const page = Array.isArray(m?.rows) ? m.rows.map(asRecord).filter((x): x is Record<string, unknown> => x !== null && typeof x.item_code === "string") : [];
         rows.push(...page);
         if (typeof m?.service_fee === "number") fee = m.service_fee;
+        if (typeof m?.fbr_enabled === "boolean") fbrEnabled = m.fbr_enabled;
         if (!m?.has_more) break;
         start = typeof m?.next_start === "number" ? m.next_start : start + 500;
       }
-      deps.db.upsertFbrItemConfig(rows, fee);
+      deps.db.upsertFbrItemConfig(rows, fee, fbrEnabled);
       const wm = maxModified(rows);
       if (wm) deps.db.setMeta("fbr_config_last_sync", wm);
       if (doFull) deps.db.setMeta("fbr_config_last_full_sync", new Date().toISOString());
@@ -358,6 +361,9 @@ export function createCatalogSyncCore(deps: PosCoreDeps, http: ReturnType<typeof
     const items = Array.isArray(input.items) ? input.items.map(asRecord).filter((x): x is Record<string, unknown> => x !== null) : [];
     const configs = deps.db.getFbrItemConfigs(items.map((x) => String(x.item_code ?? "")));
     const state = deps.db.getFbrSyncState();
+    // The server charges no FBR sales tax when the profile's branch has no enabled FBR
+    // settings; a missing flag (older server) keeps the item's category rate.
+    const fbrOff = state.fbrEnabled === false;
     const rows: FbrCalculatedRow[] = items.map((item) => {
       const code = String(item.item_code ?? "");
       const c = configs[code];
@@ -366,7 +372,7 @@ export function createCatalogSyncCore(deps: PosCoreDeps, http: ReturnType<typeof
       try {
         const result = calculateFbrItem({
           itemCode: code, qty: Number(item.qty) || 0, rate: Number(item.rate) || 0, amount: Number(item.amount) || undefined,
-          taxRate: Number(c.tax_rate) || 0, isExempt: Boolean(c.is_exempt), isZeroRated: Boolean(c.is_zero_rated),
+          taxRate: fbrOff ? 0 : Number(c.tax_rate) || 0, isExempt: Boolean(c.is_exempt), isZeroRated: Boolean(c.is_zero_rated),
           isThirdSchedule: Boolean(c.is_third_schedule || c.custom_is_3rd_schedule),
           mrp: Number(c.custom_mrp) ? Number(c.custom_mrp) * (Number(item.conversion_factor) || 1) : undefined,
           taxCategory: String(c.custom_fbr_tax_category || ""), hsCode: String(c.custom_fbr_hs_code || "")

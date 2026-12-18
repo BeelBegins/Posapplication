@@ -254,3 +254,13 @@ test("full catalog sync drops cached prices the server deleted; delta sync keeps
   ] });
   assert.equal(db.lookupCatalog("8961008022185", "WH", "S2 Selling").exact?.sellingPrice, 98);
 });
+
+test("FBR sync state keeps whether the server charges FBR tax on this profile", () => {
+  db.upsertFbrItemConfig([], 0, false);
+  assert.equal(db.getFbrSyncState().fbrEnabled, false);
+  db.upsertFbrItemConfig([], 1, true);
+  assert.equal(db.getFbrSyncState().fbrEnabled, true);
+  // An older server sends no flag: forget the old answer rather than keep a stale one.
+  db.upsertFbrItemConfig([], 1);
+  assert.equal(db.getFbrSyncState().fbrEnabled, null);
+});

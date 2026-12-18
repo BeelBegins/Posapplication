@@ -12,7 +12,7 @@ interface MobileStore {
   meta: Record<string, string>;
   settings: Partial<AppSettings>;
   fbr: Record<string, Row>;
-  fbrState: { serviceFee: number; lastSynced: string | null };
+  fbrState: { serviceFee: number; fbrEnabled?: boolean | null; lastSynced: string | null };
   held: HeldSaleDetail[];
   sales: SalesHistoryRow[];
   receipts: Record<string, string>;
@@ -136,8 +136,8 @@ export const mobileDatabase: IDatabaseService = {
   },
   loadSettings() { return { ...emptySettings(), ...state.settings }; },
   getSettingsForRenderer() { const s=mobileDatabase.loadSettings();return { erpnextUrl:s.erpnextUrl,apiKey:s.apiKey,terminalId:s.terminalId,posProfile:s.posProfile,branch:s.branch,warehouse:s.warehouse,hasApiSecret:Boolean(s.apiSecret),receiptPrinter:"Android Print Service",colorTheme:s.colorTheme||"warm-market" } satisfies RendererSettings; },
-  upsertFbrItemConfig(rows, serviceFee) { for(const row of rows){const code=rowText(row,"item_code");if(code)state.fbr[code]={...state.fbr[code],...row};}state.fbrState={serviceFee,lastSynced:now()};persistCatalog(); },
-  getFbrSyncState() { return { itemCount:Object.keys(state.fbr).length,serviceFee:state.fbrState.serviceFee,lastSynced:state.fbrState.lastSynced,ready:true }; },
+  upsertFbrItemConfig(rows, serviceFee, fbrEnabled = null) { for(const row of rows){const code=rowText(row,"item_code");if(code)state.fbr[code]={...state.fbr[code],...row};}state.fbrState={serviceFee,fbrEnabled,lastSynced:now()};persistCatalog(); },
+  getFbrSyncState() { return { itemCount:Object.keys(state.fbr).length,serviceFee:state.fbrState.serviceFee,fbrEnabled:state.fbrState.fbrEnabled??null,lastSynced:state.fbrState.lastSynced,ready:true }; },
   getFbrItemConfigs(codes) { return Object.fromEntries(codes.filter(c=>state.fbr[c]).map(c=>[c,state.fbr[c]])); },
   holdSale(input) { const id=Math.max(0,...state.held.map(x=>x.id))+1;const stamp=now();state.held.push({...input,id,createdAt:stamp,updatedAt:stamp,status:"Held"});persist();return{id,displayName:input.displayName}; },
   listHeldSales() { return state.held.filter(x=>x.status==="Held").sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(({company:_c,branch:_b,cart:_ca,payments:_p,benefits:_be,totals:_t,validationSnapshot:_v,...x})=>x); },

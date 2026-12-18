@@ -27,8 +27,9 @@ export interface IDatabaseService {
   loadSettings(): AppSettings;
 
   // ----- FBR item config cache -----
-  upsertFbrItemConfig(rows: Record<string, unknown>[], serviceFee: number): void;
-  getFbrSyncState(): { itemCount: number; serviceFee: number; lastSynced: string | null; ready: boolean };
+  // fbrEnabled: whether the server charges FBR sales tax on this till's POS Profile; null when the server does not say.
+  upsertFbrItemConfig(rows: Record<string, unknown>[], serviceFee: number, fbrEnabled?: boolean | null): void;
+  getFbrSyncState(): { itemCount: number; serviceFee: number; fbrEnabled: boolean | null; lastSynced: string | null; ready: boolean };
   getFbrItemConfigs(itemCodes: string[]): Record<string, Record<string, unknown>>;
 
   // ----- Held sales -----
