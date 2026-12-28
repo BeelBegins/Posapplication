@@ -71,6 +71,7 @@ When server is online:
 If server drops during validation or submit:
 
 - Treat as offline.
+- This includes background session checks (interval, focus, reconnect). A check that gets no answer keeps the last known session and must not show the "session is no longer active" popup.
 - Queue once with the same `terminal_invoice_id`.
 
 ## Offline Session ID

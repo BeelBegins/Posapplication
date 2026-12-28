@@ -65,7 +65,7 @@ interface PosAPI {
   syncSaleQueue: () => Promise<{synced:number;failed:number;remaining:number;error:string|null}>;
   getQueueStatus: () => Promise<{queued:number;failed:number}>;
   onCompleteSaleShortcut: (callback: () => void) => void;
-  getActivePosSession: (input?: Record<string,unknown>) => Promise<{success:boolean;session:Record<string,unknown>|null;error:string|null;diagnosticReason:string;apiUser:string;requestedPosProfile:string;entries:Record<string,unknown>[]}>;
+  getActivePosSession: (input?: Record<string,unknown>) => Promise<{success:boolean;unreachable?:boolean;session:Record<string,unknown>|null;error:string|null;diagnosticReason:string;apiUser:string;requestedPosProfile:string;entries:Record<string,unknown>[]}>;
   startPosSession: (input: Record<string,unknown>) => Promise<{success:boolean;session:Record<string,unknown>|null;error:string|null}>;
   getCustomerBenefits: (customerName: string) => Promise<{ loyaltyProgram: string | null; availablePoints: number; conversionFactor: number; error: string | null }>;
   validateCoupon: (couponCode: string) => Promise<{ couponName: string | null; discountAmount: number; error: string | null }>;
@@ -479,6 +479,7 @@ let authenticatedUser = "";
 let sessionHasEntry = false;        // an opening entry was returned (even if invalid) — distinguishes "closed/mismatch" from "no shift"
 let pendingSwitchEntry = "";        // a different active opening entry awaiting explicit confirmation to switch
 let sessionCheckInFlight: Promise<boolean> | null = null;
+let sessionCheckUnanswered = false; // the last check got no answer from the server, so it says nothing about the shift
 let paymentEditIndex: number | null = null;
 let terminalInvoiceId = "";
 let submissionInProgress = false;
@@ -973,7 +974,7 @@ async function startShift(): Promise<void> {
     const ok = await validateSession("start-shift");
     updatePosHeader();
     if (ok) { if (message) message.textContent = ""; showScreen("pos"); }
-    else if (message) message.textContent = sessionState.reason || "Session could not be validated after starting the shift.";
+    else if (message) message.textContent = sessionCheckProblem() || "Session could not be validated after starting the shift.";
   } finally {
     startShiftInFlight = false;
     if (button) button.disabled = false;
@@ -985,11 +986,13 @@ async function refreshFromStartShift(): Promise<void> {
   const message = document.querySelector<HTMLElement>("#start-shift-message");
   if (!isOnline()) { if (message) message.textContent = "Online connection required to refresh the session"; return; }
   if (message) message.textContent = "Refreshing session…";
+  const previousEntry = sessionState.openingEntry;
   sessionState.openingEntry = "";
   const ok = await validateSession("start-shift-refresh");
+  if (sessionCheckUnanswered) sessionState.openingEntry = previousEntry;
   updatePosHeader();
   if (ok) { shiftClosed = false; if (message) message.textContent = ""; showScreen("pos"); }
-  else { await showStartShift(); if (message) message.textContent = sessionState.reason || "No active POS Opening Entry found."; }
+  else { await showStartShift(); if (message) message.textContent = sessionCheckProblem() || "No active POS Opening Entry found."; }
 }
 
 // --- Close Shift -------------------------------------------------------------
@@ -1151,7 +1154,7 @@ async function showCloseShift(): Promise<void> {
   const message = document.querySelector<HTMLElement>("#close-shift-message");
   if (!cashierSession) { cartMessage("Cashier login required."); await showCashierLogin("Cashier login required."); return; }
   if (cashierSession?.offlineLogin) { cartMessage("Close Shift requires online cashier login."); showScreen("pos"); return; }
-  if (!isOnline()) { if (message) message.textContent = "Online connection required to close shift"; showSessionInvalid("Server is offline"); return; }
+  if (!isOnline()) { if (message) message.textContent = "Online connection required to close shift"; cartMessage("Online connection required to close shift"); showScreen("pos"); return; }
   closeShiftSupervisorToken = null;
   if (!cashierSession.canCloseShift) {
     const auth = await requestSupervisorActionAuthorization("close_shift");
@@ -1159,7 +1162,7 @@ async function showCloseShift(): Promise<void> {
     closeShiftSupervisorToken = auth.token;
   }
   // Validate there is an active shift before opening the form.
-  if (!(await validateSession("close-shift"))) { showScreen("pos"); showSessionInvalid(sessionState.reason); return; }
+  if (!(await validateSession("close-shift"))) { showScreen("pos"); showSessionProblem(); return; }
   if (txnInProgress()) {
     showScreen("pos");
     if (message) message.textContent = "";
@@ -1223,7 +1226,7 @@ async function submitCloseShift(): Promise<void> {
   if (!isOnline()) { if (message) message.textContent = "Online connection required to close shift"; return; }
   if (!closeShiftSummary) { if (message) message.textContent = "Shift summary not loaded"; return; }
   // Re-validate the session immediately before submitting.
-  if (!(await validateSession("close-submit"))) { if (message) message.textContent = sessionState.reason || "POS session is no longer active"; return; }
+  if (!(await validateSession("close-submit"))) { if (message) message.textContent = sessionCheckProblem() || "POS session is no longer active"; return; }
   const rows = reconRows();
   const totalDiff = rows.reduce((sum, r) => sum + (r.actual - r.expected), 0);
   const heldCount = await window.posAPI.listHeldSales().then((rows) => rows.length).catch(() => 0);
@@ -1817,13 +1820,8 @@ async function submitCurrentSale():Promise<void>{
   if(online&&cashierSession.offlineLogin){cartMessage("Online cashier login required for live sales.");await showCashierLogin("Internet is online. Login with ERP cashier password to continue live sales.");return;}
   // F9 gate: online requires a live POS session; offline uses local cache/payment checks only.
   if(online&&!(await validateSession("submit"))){
-    const reachability=await window.posAPI.testServer().catch(()=>({connected:false}));
-    if(!reachability.connected){
-      const status=document.querySelector<HTMLElement>("#pos-server-status"); if(status)status.textContent="Offline";
-      setOnlineIndicator(false); showServerStatus(false); await updateOfflineUi(); online=false;
-    }else{
-      showSessionInvalid(sessionState.reason);cartMessage(sessionState.reason);return;
-    }
+    online=isOnline(); // a dropped connection continues below as an offline sale
+    if(online){showSessionProblem();cartMessage(sessionCheckProblem());return;}
   }
   if(!online){
     // Mid-shift ERP drop: an already-authenticated online session may keep selling
@@ -2736,7 +2734,7 @@ async function submitRefund():Promise<void>{
   const msg=document.querySelector<HTMLElement>("#refund-message");
   if(!cashierSession){if(msg)msg.textContent="Cashier login required.";return;}
   if(!isOnline()){if(msg)msg.textContent="Online connection required to submit a refund.";return;}
-  if(!(await validateSession("refund"))){if(msg)msg.textContent=sessionState.reason||"POS session is not active.";return;}
+  if(!(await validateSession("refund"))){if(msg)msg.textContent=sessionCheckProblem()||"POS session is not active.";return;}
   if(sessionState.failedClosing){if(msg)msg.textContent=sessionState.failedClosingError||"Shift close failed — fix the error, then retry Close Shift. Refunds are blocked until then.";return;}
   // Clamp any value typed but not yet blurred, then collect selected rows (qty>0) by original row id.
   document.querySelectorAll<HTMLInputElement>(".refund-qty-input").forEach((input)=>clampRefundInput(input));
@@ -3023,13 +3021,8 @@ async function openPayment():Promise<void>{
   if(!cartLines.length){cartMessage("Cart is empty");return;}
   if(online){
     if(!(await validateSession("pay"))){
-      const reachability=await window.posAPI.testServer().catch(()=>({connected:false}));
-      if(!reachability.connected){
-        const status=document.querySelector<HTMLElement>("#pos-server-status"); if(status)status.textContent="Offline";
-        setOnlineIndicator(false); showServerStatus(false); await updateOfflineUi(); online=false;
-      }else{
-        showSessionInvalid(sessionState.reason);return;
-      }
+      online=isOnline(); // a dropped connection continues below as an offline payment
+      if(online){showSessionProblem();return;}
     }
     if(isPreviousDateSession()){cartMessage("Shift was opened on a previous date. Close shift before new sales.");return;}
   }
@@ -3414,6 +3407,16 @@ function showSessionInvalid(reason: string): void {
   const switchBtn = document.querySelector<HTMLButtonElement>("#session-switch"); if (switchBtn) switchBtn.hidden = !pendingSwitchEntry;
   const overlay = document.querySelector<HTMLElement>("#session-invalid-overlay"); if (overlay) overlay.hidden = false;
 }
+// Why the last check did not pass, in words the cashier can act on.
+function sessionCheckProblem(): string {
+  if (!sessionCheckUnanswered) return sessionState.reason;
+  return isOnline() ? "Could not reach the server to confirm the shift. Please try again." : "Server is offline. This needs an online connection.";
+}
+// The "no longer active" popup is only for an answer from the server. No answer is a connection problem.
+function showSessionProblem(): void {
+  if (sessionCheckUnanswered) cartMessage(sessionCheckProblem());
+  else showSessionInvalid(sessionState.reason);
+}
 function clearSessionInvalid(): void {
   const overlay = document.querySelector<HTMLElement>("#session-invalid-overlay"); if (overlay) overlay.hidden = true;
 }
@@ -3430,9 +3433,22 @@ async function validateSession(trigger: string): Promise<boolean> {
 }
 async function runSessionValidation(_trigger: string): Promise<boolean> {
   sessionState.lastChecked = Date.now();
+  sessionCheckUnanswered = false;
   if (!isOnline()) { renderSessionInfo(); return sessionState.valid; } // offline: keep last known-good, don't invalidate
   if (!cashierSession) return failSession("Cashier login required.");
-  const result = await window.posAPI.getActivePosSession(cashierRequest());
+  let result = await window.posAPI.getActivePosSession(cashierRequest());
+  if (!result.success) {
+    const { connected } = await window.posAPI.testServer().catch(() => ({ connected: false }));
+    // A short blip: the server is reachable again, so ask once more.
+    if (connected && result.unreachable) result = await window.posAPI.getActivePosSession(cashierRequest());
+    if (!connected || result.unreachable) {
+      // No answer about the shift: keep the last known session and never report it as closed.
+      sessionCheckUnanswered = true;
+      if (!connected) { markServerOffline(); applySessionToHeader(); }
+      renderSessionInfo(); updateCompleteSaleState();
+      return false;
+    }
+  }
   showSessionDiagnostics(result);
   if (result.apiUser) authenticatedUser = result.apiUser;
   const selectedProfile = document.querySelector<HTMLSelectElement>("#pos-profile")?.value || sessionState.posProfile;
@@ -3481,13 +3497,15 @@ async function runSessionValidation(_trigger: string): Promise<boolean> {
 async function revalidateLive(trigger: string): Promise<void> {
   const ok = await validateSession(trigger);
   const posScreen = document.querySelector<HTMLElement>("#pos-screen");
-  if (posScreen && !posScreen.hidden) { if (ok) clearSessionInvalid(); else showSessionInvalid(sessionState.reason); }
+  if (posScreen && !posScreen.hidden) { if (ok) clearSessionInvalid(); else if (!sessionCheckUnanswered) showSessionInvalid(sessionState.reason); }
 }
 async function switchToActiveShift(): Promise<void> {
   if (!pendingSwitchEntry) return;
   if (cartLines.length && !(await appConfirm("Switching shifts keeps the current cart, customer and payment. Continue?"))) return;
+  const previousEntry = sessionState.openingEntry;
   sessionState.openingEntry = ""; // drop cached entry so the returned one is adopted
   const ok = await validateSession("switch");
+  if (sessionCheckUnanswered) { sessionState.openingEntry = previousEntry; applySessionToHeader(); showSessionProblem(); return; }
   if (ok) {
     clearSessionInvalid(); showScreen("pos");
     // Changing the opening entry invalidates any prepared payment and requires re-validating the cart.
@@ -3500,6 +3518,7 @@ async function goToPos(): Promise<void> {
   if (!cashierSession) { await showCashierLogin("Cashier login required."); return; }
   const ok = await validateSession("back-to-pos");
   if (ok) { clearSessionInvalid(); showScreen("pos"); }
+  else if (sessionCheckUnanswered) showScreen("pos");
   else if (!sessionHasEntry) { void showStartShift(); }
   else { showScreen("pos"); showSessionInvalid(sessionState.reason); }
 }
@@ -3782,9 +3801,11 @@ async function runStartup(reason: string = "startup"): Promise<void> {
     // 6) Session
     setStep("session", "running"); if (progress) progress.textContent = "Validating session…";
     const ok = await validateSession("startup");
+    if (sessionCheckUnanswered && !isOnline()) { await startWithoutServer(progress, serverStatus); return; }
     updatePosHeader(); setupCompleted = true;
     void markDataAvailabilityFromCache(); startBackgroundSync(); void renderSyncStatus();
     if (ok) { setStep("session", isPreviousDateSession() ? "warning" : "complete"); setOverallBadge(isPreviousDateSession() ? "Close Previous Shift" : "POS Ready", isPreviousDateSession() ? "warn" : "ok"); if (progress) progress.textContent = isPreviousDateSession() ? "Previous date shift is still open" : "Ready"; showScreen("pos"); }
+    else if (sessionCheckUnanswered) { setStep("session", "warning"); setOverallBadge("Shift Not Confirmed", "warn"); if (progress) progress.textContent = sessionCheckProblem(); showScreen("pos"); showSessionProblem(); }
     else if (!sessionHasEntry) { setStep("session", "warning"); setOverallBadge("Start Shift Required", "info"); if (progress) progress.textContent = "No active POS Opening Entry"; void showStartShift(); }
     else { setStep("session", "failed"); setOverallBadge("Action Required", "err"); if (progress) progress.textContent = sessionState.reason; showScreen("pos"); showSessionInvalid(sessionState.reason); }
   } catch (error) { setOverallBadge("Action Required", "err"); if (progress) progress.textContent = error instanceof Error ? error.message : "Startup failed"; if (retry) retry.hidden = false; showScreen("settings"); }
@@ -4227,10 +4248,12 @@ async function continueAfterCashierLogin(): Promise<void> {
     }
   }
   const ok = await validateSession("cashier-login");
+  if (sessionCheckUnanswered && !isOnline()) { await continueAfterCashierLogin(); return; } // now takes the offline path above
   updatePosHeader(); setupCompleted = true;
   void markDataAvailabilityFromCache(); startBackgroundSync(); void renderSyncStatus(); void updateOfflineUi();
   if (ok) { setStep("session", isPreviousDateSession() ? "warning" : "complete"); setOverallBadge(isPreviousDateSession() ? "Close Previous Shift" : "POS Ready", isPreviousDateSession() ? "warn" : "ok"); if (progress) progress.textContent = isPreviousDateSession() ? "Previous date shift is still open" : "Ready"; showScreen("pos"); }
-  else if (!sessionHasEntry) { setStep("session", "warning"); setOverallBadge("Start Shift Required", "info"); if (progress) progress.textContent = "No active POS Opening Entry"; void showStartShift(); }
+  else if (sessionCheckUnanswered) { setStep("session", "warning"); setOverallBadge("Shift Not Confirmed", "warn"); if (progress) progress.textContent = sessionCheckProblem(); showScreen("pos"); showSessionProblem(); }
+    else if (!sessionHasEntry) { setStep("session", "warning"); setOverallBadge("Start Shift Required", "info"); if (progress) progress.textContent = "No active POS Opening Entry"; void showStartShift(); }
   else { setStep("session", "failed"); setOverallBadge("Action Required", "err"); if (progress) progress.textContent = sessionState.reason; showScreen("pos"); showSessionInvalid(sessionState.reason); }
 }
 
