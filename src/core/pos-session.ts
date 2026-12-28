@@ -1,5 +1,5 @@
 import type { PosCoreDeps, PosSessionSummary, ShiftPaymentRow, ShiftSummary } from "./types";
-import { asRecord, textValue, sameIdentity, unwrapFrappePayload, getResponseError } from "./http";
+import { asRecord, textValue, sameIdentity, unwrapFrappePayload, getResponseError, isServerUnavailableStatus } from "./http";
 import { authFetch, hasUsableCredentials } from "./auth-fetch";
 import type { ShiftHistoryRow } from "../db/database";
 
@@ -152,7 +152,7 @@ export function createPosSessionCore(deps: PosCoreDeps) {
     return { success: result.success, summary: summarizePosSession(result.session), error: result.error };
   }
 
-  async function getActivePosSession(input: Record<string, unknown> = {}): Promise<{ success: boolean; session: Record<string, unknown> | null; error: string | null; diagnosticReason: string; apiUser: string; requestedPosProfile: string; entries: Record<string, unknown>[] }> {
+  async function getActivePosSession(input: Record<string, unknown> = {}): Promise<{ success: boolean; unreachable?: boolean; session: Record<string, unknown> | null; error: string | null; diagnosticReason: string; apiUser: string; requestedPosProfile: string; entries: Record<string, unknown>[] }> {
     const s = deps.db.loadSettings();
     const cashierUser = textValue(input, "cashier_user");
     if (!hasUsableCredentials(deps, s) || !s.erpnextUrl) return { success: false, session: null, error: "Online connection required to load POS session.", diagnosticReason: "Missing ERP URL or credentials", apiUser: "", requestedPosProfile: s.posProfile, entries: [] };
@@ -163,7 +163,7 @@ export function createPosSessionCore(deps: PosCoreDeps) {
       const r = await authFetch(deps, `${base}/api/method/aimatic.offline_pos.api.get_active_pos_session?${query.toString()}`);
       if (!r.ok) {
         const error = await getResponseError(r);
-        return { success: false, session: null, error, diagnosticReason: error, apiUser: "", requestedPosProfile: s.posProfile, entries: [] };
+        return { success: false, unreachable: isServerUnavailableStatus(r.status), session: null, error, diagnosticReason: error, apiUser: "", requestedPosProfile: s.posProfile, entries: [] };
       }
       const b = await r.json() as Record<string, unknown>;
       const payload = unwrapFrappePayload(b);
@@ -178,7 +178,8 @@ export function createPosSessionCore(deps: PosCoreDeps) {
       return { success: true, session, error: null, diagnosticReason, apiUser, requestedPosProfile: textValue(payload, "requested_pos_profile") || textValue(payload, "pos_profile") || s.posProfile, entries };
     } catch (e) {
       const error = e instanceof Error ? e.message : "Unable to load POS session.";
-      return { success: false, session: null, error, diagnosticReason: error, apiUser: "", requestedPosProfile: s.posProfile, entries: [] };
+      // No usable reply arrived, so this says nothing about the shift itself.
+      return { success: false, unreachable: true, session: null, error, diagnosticReason: error, apiUser: "", requestedPosProfile: s.posProfile, entries: [] };
     }
   }
 
