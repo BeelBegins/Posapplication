@@ -8,7 +8,7 @@ if (!profile || !profile.enabled || !profile.platforms.includes("capacitor")) {
 }
 
 // The ML Kit barcode scanner adds native models for every ABI. Only POS, Sales,
-// and Stock Receiving have live scan workflows; keep it out of Restaurant and Shopping.
+// and Stock Receiving have live scan workflows; keep it out of Restaurant.
 const includePlugins = ["@capacitor/app"];
 if (productId === "pos" || productId === "sales" || productId === "stock-receiving") {
   includePlugins.push("@capacitor/barcode-scanner");

@@ -2,22 +2,21 @@
 
 ## Scope
 
-Ai Matic is one repository with four focused products:
+Ai Matic is one repository with focused products:
 
 - Ai Matic POS: Retail POS for Electron and Capacitor.
 - Ai Matic Restaurant: waiter ordering for Capacitor; Phase 2.
 - Ai Matic Sales: salesperson ordering for Capacitor; Phase 3.
-- Ai Matic Shopping: customer shopping for Capacitor/web; Phase 4.
 
 Phase 2 Restaurant now has a complete isolated UX prototype; its future backend contracts and current status invariants are documented in [restaurant-phase2.md](restaurant-phase2.md). Phase 3 Sales is documented in [mobile-sales-phase3.md](mobile-sales-phase3.md).
 
-Retail POS remains the only Electron product. Restaurant and Sales are focused Capacitor builds. Shopping is a focused Capacitor/web build. Product profiles fail unsupported platform builds instead of silently packaging unrelated screens.
+Retail POS remains the only Electron product. Restaurant and Sales are focused Capacitor builds. Shopping was retired on 2026-12-16; customer shopping is Siezal Commerce. Product profiles fail unsupported platform builds instead of silently packaging unrelated screens.
 
 ## Shared and product-specific code
 
 Shared code may contain ERPNext transport, authentication contracts, branches, items, stock, pricing, customers, cart primitives, offline persistence contracts, synchronization primitives, and design-system code.
 
-Product workflows and screens stay in separate entry points. Retail POS remains in `src/renderer` until a behavior-preserving extraction is justified. Restaurant, Sales, and Shopping must not be added to the Retail POS renderer and hidden with CSS or roles.
+Product workflows and screens stay in separate entry points. Retail POS remains in `src/renderer` until a behavior-preserving extraction is justified. Restaurant and Sales must not be added to the Retail POS renderer and hidden with CSS or roles.
 
 ERPNext remains authoritative for permissions, prices, stock, taxes, credit limits, order/invoice submission, and accounting effects.
 

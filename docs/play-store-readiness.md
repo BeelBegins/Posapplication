@@ -1,5 +1,7 @@
 # Google Play Store readiness — status & plan
 
+> Shopping was retired on 2026-12-16 (replaced by Siezal Commerce); ignore its sections below.
+
 **Session:** 2026-07-18, overnight autonomous work while the user was asleep, following an
 explicit "come up with a plan and do the work, keep docs updated" instruction. Everything below
 is done and committed **locally**; nothing was pushed to a production/live target except the

@@ -1,7 +1,7 @@
 /**
- * Implemented per-platform/per-product: Android's OAuth2 PKCE cashier session
- * (src/mobile/credential-provider.ts) and, later, Shopping's customer session
- * both satisfy this same shape, so src/api/client.ts never needs to change
+ * Implemented per-platform/per-product, e.g. Android's OAuth2 PKCE cashier
+ * session (src/mobile/credential-provider.ts). Every implementation satisfies
+ * this same shape, so src/api/client.ts never needs to change
  * again when a new session-based product is added.
  */
 export interface CredentialProvider {
@@ -15,7 +15,6 @@ export interface CredentialProvider {
 export type ApiAuthentication =
   | { mode: "terminal-token"; apiKey: string; apiSecret: string }
   | { mode: "user-session"; credentials: CredentialProvider }
-  | { mode: "customer-session"; credentials: CredentialProvider }
   | { mode: "session" };
 
 export interface ApiClientOptions {
@@ -45,7 +44,7 @@ export function createApiClient(options: ApiClientOptions) {
       if (!auth.apiKey || !auth.apiSecret) throw new Error("Terminal API credentials are required.");
       return { Authorization: `token ${auth.apiKey}:${auth.apiSecret}` };
     }
-    // user-session / customer-session
+    // user-session
     const token = await auth.credentials.getAccessToken();
     return {
       ...(auth.credentials.getRequestHeaders ? await auth.credentials.getRequestHeaders() : {}),
@@ -63,7 +62,7 @@ export function createApiClient(options: ApiClientOptions) {
       credentials: auth.mode === "session" ? "include" : init.credentials
     });
 
-    if (response.status !== 401 || (auth.mode !== "user-session" && auth.mode !== "customer-session")) {
+    if (response.status !== 401 || auth.mode !== "user-session") {
       return response;
     }
 

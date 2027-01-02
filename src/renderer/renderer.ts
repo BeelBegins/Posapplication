@@ -9,7 +9,7 @@ interface VoucherSyncState { ready: boolean; lastSynced: string | null; count: n
 interface PosAPI {
   syncGiftVoucherCriteria: () => Promise<VoucherSyncState>;
   getGiftVoucherSyncState: () => Promise<VoucherSyncState>;
-  getRuntimeInfo: () => Promise<{ platform: "electron" | "capacitor" | "web"; product: "pos" | "restaurant" | "sales" | "shopping"; capabilities: Record<string, boolean> }>;
+  getRuntimeInfo: () => Promise<{ platform: "electron" | "capacitor" | "web"; product: "pos" | "restaurant" | "sales"; capabilities: Record<string, boolean> }>;
   getDatabaseStatus: () => Promise<DatabaseStatus>;
   focusPosWindow: () => Promise<boolean>;
   onFocusScanner: (callback: () => void) => void;
@@ -819,7 +819,7 @@ async function searchCustomer(preserveSelection = false): Promise<void> {
     const mobile = c.mobile_no || "—";
     const legacy = (c.custom_legacy_customer_code || "").trim();
     const code = legacy || c.name;
-    // Customer names can come from walk-in creation, Sales, or Shopping self-registration: never parse them as HTML.
+    // Customer names can come from walk-in creation or Sales: never parse them as HTML.
     b.append(textSpan("search-name", c.customer_name), textSpan("search-meta", mobile), textSpan("search-code", code));
     b.onclick = () => void selectCustomer(c);
     return b;

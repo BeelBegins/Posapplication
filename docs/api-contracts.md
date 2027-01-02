@@ -4,7 +4,6 @@
 
 - `terminal-token`: Electron terminal API key/secret.
 - `user-session`: Android employee OAuth Bearer session, with one refresh-and-retry on a 401.
-- `customer-session`: Shopping customer OAuth Bearer session, with the same bounded refresh behavior.
 - `session`: cookie-based requests where an approved server flow requires them.
 
 Session modes never fall back to terminal credentials. Raw authorization headers must not be assembled in domain modules; they belong in this transport and its credential provider.
@@ -20,8 +19,7 @@ Current domain facades are:
 - `pos`
 - `restaurant`
 - `sales-orders`
-- `shopping`
 
 The implemented POS facades wrap existing Frappe Resource APIs and `aimatic.offline_pos.api` methods. They do not reproduce ERPNext pricing, stock, tax, permission, or submission rules.
 
-The Restaurant facade targets the deferred Phase 2 contract documented in [restaurant-phase2.md](restaurant-phase2.md). The Sales facade uses the restricted, implemented `aimatic.mobile_sales.api` contract documented in [mobile-sales-phase3.md](mobile-sales-phase3.md). Shopping uses the implemented `aimatic.shopping.api` allow-list for public configuration/catalogue, customer registration/account, signed cart quotes, idempotent Sales Order placement, and customer-filtered order history. It does not use generic Resource APIs.
+The Restaurant facade targets the deferred Phase 2 contract documented in [restaurant-phase2.md](restaurant-phase2.md). The Sales facade uses the restricted, implemented `aimatic.mobile_sales.api` contract documented in [mobile-sales-phase3.md](mobile-sales-phase3.md).

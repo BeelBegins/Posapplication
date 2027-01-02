@@ -126,7 +126,6 @@ test("custom application surfaces use ERP branding", () => {
     "src/mobile/mobile.ts",
     "src/products/restaurant/app.ts",
     "src/products/sales/app.ts",
-    "src/products/shopping/app.ts",
     "src/renderer/index.html",
     "src/renderer/renderer.ts",
   ]) {
@@ -274,32 +273,15 @@ test("Sales navigation, offline statuses, and safe retry are visible", () => {
   assert.doesNotMatch(app, /Restaurant navigation|Shopping navigation|POS navigation/);
 });
 
-test("Shopping navigation and customer-safe checkout flow stay focused", () => {
-  const app = source("src/products/shopping/app.ts");
-  const styles = source("src/products/shopping/styles.css");
-  for (const label of ["Home", "Categories", "Cart", "Orders", "Account"]) assert.match(app, new RegExp(`label:"${label}"`));
-  for (const step of ["Address", "Delivery or pickup", "Payment", "Review", "Place order"]) assert.match(app, new RegExp(step, "i"));
-  assert.match(app, /stable request ID prevents duplicate submission/i);
-  assert.match(app, /Customer login/);
-  assert.match(app, /Create new account/);
-  assert.match(app, /Change store or server/);
-  assert.match(styles, /\.cart-layout,\s*\.checkout-layout/);
-  assert.match(styles, /\.sticky-summary\s*\{\s*position:\s*sticky/);
-  assert.match(styles, /grid-template-columns:\s*repeat\(5,\s*1fr\)/);
-  assert.match(styles, /safe-area-inset-bottom/);
-  assert.doesNotMatch(app, /Restaurant navigation|Sales navigation|POS navigation/);
-});
-
 test("Capacitor barcode models ship only in products with live scan workflows", () => {
   const config = source("capacitor.config.js");
   assert.match(config, /productId === "pos" \|\| productId === "sales"/);
   assert.match(config, /includePlugins\.push\("@capacitor\/barcode-scanner"\)/);
   assert.doesNotMatch(config, /productId === "restaurant"[^\n]*barcode-scanner/);
-  assert.doesNotMatch(config, /productId === "shopping"[^\n]*barcode-scanner/);
 });
 
 test("mobile responsive rules retain large targets and reduced-motion support", () => {
-  for (const file of ["src/products/sales/styles.css", "src/products/shopping/styles.css"]) {
+  for (const file of ["src/products/sales/styles.css"]) {
     const styles = source(file);
     assert.match(styles, /@media\s*\(max-width:\s*760px\)/);
     assert.match(styles, /@media\s*\(max-width:\s*420px\)/);

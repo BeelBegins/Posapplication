@@ -14,9 +14,6 @@ npm run android:restaurant:sync
 npm run android:restaurant:apk
 npm run build:sales:android:web
 npm run android:sales:apk
-npm run build:shopping:android:web
-npm run android:shopping:apk
-npm run build:shopping:web
 ```
 
 The original commands remain supported and continue to build Retail POS:
@@ -28,8 +25,8 @@ npm run android:sync
 npm run android:apk
 ```
 
-Restaurant, Sales, and Shopping are enabled focused builds with separate application IDs. Shopping exposes the customer-safe COD / Store Pickup flow backed by its restricted server API. Restaurant is a complete, isolated waiter UX prototype using local mock data until its permission-enforcing ERPNext integration is implemented.
+Restaurant and Sales are enabled focused builds with separate application IDs. The Shopping product was retired on 2026-12-16 (replaced by Siezal Commerce). Restaurant is a complete, isolated waiter UX prototype using local mock data until its permission-enforcing ERPNext integration is implemented.
 
-Electron remains a POS-only target. POS, Restaurant, Sales, and Shopping Android builds have distinct application IDs and storage namespaces. The release workflow publishes all four APKs plus the Shopping web bundle. Deploy the web bundle only at the exact HTTPS origin/callback configured in ERPNext Shopping Settings.
+Electron remains a POS-only target. Each Android build has a distinct application ID and storage namespace. The release workflow publishes one APK and AAB per enabled product.
 
-The native ML Kit barcode plugin is included only in POS and Sales, where scanning is live. Restaurant's scanner affordance remains a prototype action until the real catalogue repository is connected, so its APK stays lightweight; Shopping has no scanner workflow.
+The native ML Kit barcode plugin is included only in POS and Sales, where scanning is live. Restaurant's scanner affordance remains a prototype action until the real catalogue repository is connected, so its APK stays lightweight.
