@@ -84,3 +84,12 @@ test("the count screen asks ERP for no expected amount", () => {
   assert.ok(start > 0 && end > start);
   assert.doesNotMatch(text.slice(start, end), /getShiftSummary|expected_?amount|netSales|net_sales/i);
 });
+
+test("every app screen is really hidden when its hidden attribute is set", () => {
+  const css = readFileSync("src/renderer/styles.css", "utf8"), html = readFileSync("src/renderer/index.html", "utf8");
+  // Screen classes set display:flex/grid, which beats the browser's own [hidden] rule.
+  assert.match(css, /\.app-screen\[hidden\][^{}]*\{\s*display:\s*none\s*!important/);
+  const screens = [...text.match(/const screenIds[^;]+;/)![0].matchAll(/"#([a-z-]+)"/g)].map((match) => match[1]);
+  assert.ok(screens.includes("shift-count-screen"));
+  for (const id of screens) assert.match(html, new RegExp(`id="${id}" class="app-screen[ "]`), id);
+});
