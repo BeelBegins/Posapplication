@@ -190,6 +190,7 @@ test("summarizePosConfiguration rounds bills only when the profile says ERP does
   const core = createPosConfigCore(fakeDeps(), createHttpCore(fakeDeps()));
   const rounds = (profile: object) => core.summarizePosConfiguration({ pos_profile: { name: "Main", ...profile }, synced_at: "2026-01-01T00:00:00.000Z" })?.roundsBill;
   assert.equal(rounds({}), false);
-  assert.equal(rounds({ disable_rounded_total: 1 }), false);
-  assert.equal(rounds({ disable_rounded_total: 0 }), true);
+  assert.equal(rounds({ disable_rounded_total: 0 }), false, "older ERP checks payments to the paisa");
+  assert.equal(rounds({ disable_rounded_total: 1, custom_blind_shift_close: 0 }), false);
+  assert.equal(rounds({ disable_rounded_total: 0, custom_blind_shift_close: 0 }), true);
 });

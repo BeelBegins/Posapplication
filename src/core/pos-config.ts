@@ -35,8 +35,10 @@ function summarizePosConfiguration(configuration: Record<string, unknown>): PosC
     && Boolean(Number(profile.custom_require_void_reason));
   const isFoodpandaProfile = Object.prototype.hasOwnProperty.call(profile, "custom_is_foodpanda_profile")
     && Boolean(Number(profile.custom_is_foodpanda_profile));
-  // Same setting ERP uses, so offline bills round to whole rupees like online ones.
-  const roundsBill = Object.prototype.hasOwnProperty.call(profile, "disable_rounded_total")
+  // Same setting ERP uses, so offline bills round to whole rupees like online ones. An ERP without
+  // the custom_blind_shift_close field still checks payments to the paisa and would refuse them.
+  const roundsBill = Object.prototype.hasOwnProperty.call(profile, "custom_blind_shift_close")
+    && Object.prototype.hasOwnProperty.call(profile, "disable_rounded_total")
     && !Number(profile.disable_rounded_total);
   const defaultPaymentModes = (Array.isArray(profile.payments) ? profile.payments : [])
     .map(asRecord)
