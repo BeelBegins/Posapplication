@@ -9,7 +9,7 @@ Frappe/ERPNext app.
 | **Sales** | Android | Mobile order-taking (OAuth PKCE) |
 | **Restaurant** | Android | Waiter shell (published APK; demo paths must not go to Play production) |
 
-Current package version is in [`package.json`](package.json) (today **3.0.71**).
+Current package version is in [`package.json`](package.json) (today **3.0.72**).
 Every push to `main` builds and publishes all products to a GitHub Release
 `v<version>` — bump that version before release pushes.
 
