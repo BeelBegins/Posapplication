@@ -142,7 +142,11 @@ export function createPosConfigCore(deps: PosCoreDeps, http: ReturnType<typeof c
       };
       const branch = textValue(profile, "branch") || textValue(profile, "custom_branch");
       const terminalId = textValue(profile, "custom_terminal_id");
-      deps.db.saveSettings({ ...settings, branch, terminalId });
+      // Settings may have been saved while the requests above were running: keep those values.
+      const current = deps.db.loadSettings();
+      if (current.posProfile === posProfile && (current.branch !== branch || current.terminalId !== terminalId)) {
+        deps.db.saveSettings({ ...current, branch, terminalId });
+      }
       deps.db.cachePosBootstrap(posProfile, configuration, syncedAt);
 
       return { success: true, summary: summarizePosConfiguration(configuration), error: null };

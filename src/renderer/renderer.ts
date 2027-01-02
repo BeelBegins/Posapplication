@@ -905,9 +905,8 @@ async function showStartShift(): Promise<void> {
   // Refresh POS Configuration (Terminal ID, branch, warehouse, payment modes, tax rows) before
   // showing this screen — reached both when starting a shift and right after closing one
   // (submitCloseShift routes back here). A terminal-side field like Terminal ID can be set on
-  // the server between shifts and this local cache otherwise only auto-refreshes every 12h
-  // (SYNC_FRESH.config) or via a manual "Refresh Configuration" click in Settings — neither of
-  // which reliably happens between shifts, so do it unconditionally here instead.
+  // the server between shifts, and the background refresh (SYNC_FRESH.config) may not have run
+  // since, so do it unconditionally here.
   if (online) {
     const message = document.querySelector<HTMLElement>("#start-shift-message");
     if (message) message.textContent = "Refreshing configuration…";
@@ -3712,7 +3711,10 @@ let setupCompleted = false;             // becomes true after the first successf
 let bootstrapPromise: Promise<void> | null = null;
 
 // Freshness windows (ms) — drive both startup refresh and the background scheduler.
-const SYNC_FRESH = { items: 15 * 60_000, barcodes: 30 * 60_000, customers: 30 * 60_000, fbr: 12 * 3_600_000, config: 12 * 3_600_000 } as const;
+const SYNC_FRESH = { items: 15 * 60_000, barcodes: 30 * 60_000, customers: 30 * 60_000, fbr: 12 * 3_600_000, config: 5 * 60_000 } as const;
+// Startup waits for a configuration refresh only when the cache is this old; the background
+// refresh above brings it up to date without delaying the cashier's login.
+const CONFIG_STARTUP_MAX_AGE = 12 * 3_600_000;
 type SyncKey = "items" | "barcodes" | "customers" | "fbr" | "config";
 const syncLocks: Record<SyncKey, boolean> = { items: false, barcodes: false, customers: false, fbr: false, config: false };
 let backgroundSyncStarted = false;
@@ -3968,10 +3970,10 @@ async function runStartup(reason: string = "startup"): Promise<void> {
     if (!profile.success) { setStep("profile", "failed"); setOverallBadge("Action Required", "err"); if (progress) progress.textContent = profile.error ?? "POS Profile load failed"; showSettingsMessage(profile.error ?? "POS Profile load failed."); showSettingsStep("terminal"); showScreen("settings"); return; }
     showPosProfile(profile.profile, profile.error); setStep("profile", "complete");
     if (profile.profile?.customer) { const defaultCustomer={ name: profile.profile.customer, customer_name: profile.profile.customer, customer_group: "", mobile_no: "", email_id: "", tax_id: "" }; selectedCustomer=defaultCustomer; const customer=await window.posAPI.loadCustomer(defaultCustomer.name); if(customer.customer) selectedCustomer={...defaultCustomer,customer_name:String(customer.customer.customer_name??defaultCustomer.customer_name),customer_group:String(customer.customer.customer_group??""),mobile_no:String(customer.customer.mobile_no??""),email_id:String(customer.customer.email_id??""),tax_id:String(customer.customer.tax_id??"")}; showCustomer(); }
-    // 5) POS configuration — refresh only when missing or stale (>12h)
+    // 5) POS configuration — wait for a refresh only when missing or very old (>12h)
     setStep("config", "running"); if (progress) progress.textContent = "Loading configuration…";
     let cfg = await window.posAPI.getCachedPosConfiguration();
-    if (!cfg || ageMs(cfg.lastSynced) > SYNC_FRESH.config) { await syncConfigNow(); cfg = await window.posAPI.getCachedPosConfiguration(); }
+    if (!cfg || ageMs(cfg.lastSynced) > CONFIG_STARTUP_MAX_AGE) { await syncConfigNow(); cfg = await window.posAPI.getCachedPosConfiguration(); }
     if (cfg) showPosConfigurationSummary(cfg);
     setStep("config", cfg ? "complete" : "warning");
     if (!cashierSession) {

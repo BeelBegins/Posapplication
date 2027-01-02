@@ -194,3 +194,32 @@ test("summarizePosConfiguration rounds bills only when the profile says ERP does
   assert.equal(rounds({ disable_rounded_total: 1, custom_blind_shift_close: 0 }), false);
   assert.equal(rounds({ disable_rounded_total: 0, custom_blind_shift_close: 0 }), true);
 });
+
+test("syncPosConfiguration keeps settings saved while it was running and skips needless writes", async () => {
+  let settings: any = { erpnextUrl: "https://erp.example", apiKey: "k", apiSecret: "s", posProfile: "Till 1", branch: "", terminalId: "", receiptCopies: 1 };
+  const saves: any[] = []; const cached: any[] = []; let editDuringSync = true;
+  const deps = {
+    fetch: async (url: string) => {
+      if (editDuringSync) { settings = { ...settings, receiptCopies: 2 }; editDuringSync = false; }
+      const asked = new URL(String(url)).searchParams;
+      const message = asked.get("doctype") === "POS Profile"
+        ? { name: "Till 1", branch: "S2", custom_terminal_id: "T-1", payments: [{ mode_of_payment: "Cash" }, { mode_of_payment: "Online" }] }
+        : { name: asked.get("name") };
+      return new Response(JSON.stringify({ message }), { status: 200, headers: { "Content-Type": "application/json" } });
+    },
+    db: {
+      loadSettings: () => settings,
+      saveSettings: (next: any) => { saves.push(next); settings = next; },
+      cachePosBootstrap: (_profile: string, configuration: any) => cached.push(configuration)
+    }
+  } as unknown as PosCoreDeps;
+  const core = createPosConfigCore(deps, createHttpCore(deps));
+  const first = await core.syncPosConfiguration();
+  assert.equal(first.error, null);
+  assert.equal(first.summary?.paymentMethodsCount, 2);
+  assert.equal(settings.receiptCopies, 2);
+  assert.equal(settings.branch, "S2");
+  assert.equal((await core.syncPosConfiguration()).success, true);
+  assert.equal(saves.length, 1);
+  assert.equal(cached.length, 2);
+});
