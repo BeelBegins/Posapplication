@@ -92,6 +92,8 @@ interface PosAPI {
   submitPosRefund: (input: Record<string, unknown>) => Promise<{ result: Record<string, unknown> | null; error: string | null }>;
   getShiftSummary: (input?: Record<string, unknown>) => Promise<{ success: boolean; summary: ShiftSummary | null; error: string | null }>;
   closeShift: (input: Record<string, unknown>) => Promise<{ success: boolean; closingEntry: string; response: Record<string, unknown> | null; error: string | null }>;
+  getShiftCountForm: () => Promise<ShiftCountForm>;
+  submitShiftCount: (input: Record<string, unknown>) => Promise<{ success: boolean; submittedAt: string; alreadySubmitted: boolean; error: string | null }>;
   listShiftHistory: () => Promise<ShiftHistoryRow[]>;
   getShiftHistory: (openingEntry: string) => Promise<ShiftHistoryRow | null>;
   getAppVersion: () => Promise<string>;
@@ -117,6 +119,8 @@ interface ShiftPaymentRow { mode_of_payment: string; opening_amount: number; col
 interface CashierLoginResult { success: boolean; user: string; fullName: string; roles: string[]; allowedPosProfiles: string[]; defaultPosProfile: string; canStartShift: boolean; canRefund: boolean; canCloseShift: boolean; canVoidItems: boolean; canOfflineSale: boolean; offlineLoginExpiresAt: string; requirePinSetup: boolean; offlineCached?: boolean; offlineLogin?: boolean; error: string | null; }
 interface CashierSession extends CashierLoginResult { loginTime: string; }
 interface ShiftSummary { openingEntry: string; posProfile: string; user: string; company: string; periodStart: string; postingDate: string; status: string; payments: ShiftPaymentRow[]; invoiceCount: number; netSales: number; refunds: number; totalOpening: number; totalExpected: number; isEstimate: boolean; systemSales?: number; collectedSales?: number; loyaltyAmount?: number; loyaltyPointsRedeemed?: number; loyaltyRedemptionCount?: number; unhonoredLoyaltyAmount?: number; unhonoredLoyaltyPoints?: number; unhonoredLoyaltyCount?: number; reconciliationGap?: number; otherAdjustment?: number; }
+interface ShiftCountForm { enabled: boolean; notes: number[]; expenses: string[]; error: string | null }
+interface ShiftCount { notes: { denomination: number; count: number }[]; coins: number; card: number; online: number; expenses: { name: string; amount: number; paid_to: string }[]; note: string; unsynced_sales: number }
 interface ShiftHistoryRow { openingEntry: string; closingEntry: string | null; posProfile: string; cashier: string; company: string; openedAt: string | null; closedAt: string | null; openingCash: number; expectedCash: number; actualCash: number; difference: number; netSales: number; status: string; summary: Record<string, unknown> | null; createdAt: string; }
 
 interface HeldSaleSummary { id: number; terminalInvoiceId: string; displayName: string; customer: string; customerName: string; posProfile: string; openingEntry: string; itemCount: number; estimatedTotal: number; createdAt: string; updatedAt: string; status: string; }
@@ -173,6 +177,7 @@ interface PosConfigurationSummary {
   requireVoidReason?: boolean;
   isFoodpandaProfile: boolean;
   foodpandaCreditMode: string;
+  roundsBill?: boolean;
   lastSynced: string;
   cacheStatus: "Ready";
 }
@@ -288,6 +293,7 @@ function showPosConfigurationSummary(summary: PosConfigurationSummary | null): v
   allowClearCart = summary.allowClearCart !== false;
   allowHeldSales = summary.allowHeldSales === true;
   requireVoidReason = summary.requireVoidReason === true;
+  roundsBill = summary.roundsBill === true;
   isFoodpandaProfile = summary.isFoodpandaProfile === true;
   foodpandaCreditCustomer = summary.defaultCustomer.trim();
   foodpandaCreditMode = summary.foodpandaCreditMode.trim();
@@ -500,6 +506,8 @@ let allowItemSearch = true;
 let allowClearCart = true;
 // POS Profile.custom_allow_held_sales (missing/legacy bootstrap => false; opt-in).
 let allowHeldSales = false;
+// POS Profile.disable_rounded_total is off: bills are paid in whole rupees.
+let roundsBill = false;
 // POS Profile.custom_require_void_reason (missing/legacy bootstrap => false). Retail skips the reason step.
 let requireVoidReason = false;
 // Foodpanda credit behavior comes entirely from the active cached POS Profile.
@@ -608,6 +616,7 @@ async function refreshItemSearchSetting(): Promise<void> {
   allowClearCart = cfg?.allowClearCart !== false;
   allowHeldSales = cfg?.allowHeldSales === true;
   requireVoidReason = cfg?.requireVoidReason === true;
+  roundsBill = cfg?.roundsBill === true;
   updateCartSearchUi();
   updateClearCartUi();
   updateHeldSalesUi();
@@ -704,8 +713,8 @@ async function initializeWindowControls(): Promise<void> {
 }
 function cartMessage(message: string): void { const e = document.querySelector<HTMLElement>("#cart-message"); if (e) e.textContent = message; }
 function clearCartSearch(): void { cartSearchResults = []; selectedSearchIndex = 0; const input = cartInput(); if (input) input.value = ""; document.querySelector<HTMLElement>("#cart-search-results")?.replaceChildren(); }
-type PosScreen = "pos" | "settings" | "cashier-login" | "start-shift" | "close-shift" | "shift-history" | "held-sales" | "sales-history" | "refund";
-const screenIds: Record<PosScreen, string> = { pos: "#pos-screen", settings: "#settings-screen", "cashier-login": "#cashier-login-screen", "start-shift": "#start-shift-screen", "close-shift": "#close-shift-screen", "shift-history": "#shift-history-screen", "held-sales": "#held-sales-screen", "sales-history": "#sales-history-screen", refund: "#refund-screen" };
+type PosScreen = "pos" | "settings" | "cashier-login" | "start-shift" | "close-shift" | "shift-count" | "shift-history" | "held-sales" | "sales-history" | "refund";
+const screenIds: Record<PosScreen, string> = { pos: "#pos-screen", settings: "#settings-screen", "cashier-login": "#cashier-login-screen", "start-shift": "#start-shift-screen", "close-shift": "#close-shift-screen", "shift-count": "#shift-count-screen", "shift-history": "#shift-history-screen", "held-sales": "#held-sales-screen", "sales-history": "#sales-history-screen", refund: "#refund-screen" };
 // Switches the visible view without touching cart/customer/payment state.
 function showScreen(screen: PosScreen): void {
   for (const [key, selector] of Object.entries(screenIds)) { const el = document.querySelector<HTMLElement>(selector); if (el) el.hidden = key !== screen; }
@@ -1071,6 +1080,19 @@ function updateCloseDifferences(): void {
   const totalEl = document.querySelector<HTMLElement>("#close-total-difference");
   if (totalEl) { totalEl.textContent = fmtMoney(totalDiff); totalEl.className = Math.abs(totalDiff) < 0.005 ? "balanced" : "warn"; }
 }
+function shiftPrintStyle(): string {
+  return `<style>
+    @page{size:80mm auto;margin:0}
+    *{box-sizing:border-box}
+    @media print{html,body{width:80mm!important;max-width:80mm!important;margin:0!important;padding:0!important;background:#fff!important;overflow:visible!important}}
+    html,body{width:80mm;max-width:80mm;margin:0;padding:0;color:#000!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .shift-summary{width:80mm;max-width:80mm;margin:0 auto;padding:2mm 2mm 3mm;font:700 12px/1.5 monospace;color:#000;overflow:visible}
+    .shift-summary-line{display:flex;align-items:flex-start;gap:2mm;width:100%;min-width:0}
+    .shift-summary-label{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;word-break:break-word}
+    .shift-summary-value{flex:0 0 auto;min-width:0;white-space:nowrap;text-align:right}
+    .shift-summary hr{border:0;border-top:1px dotted #000;margin:2mm 0}
+  </style>`;
+}
 // Thermal-receipt-width shift summary: opening, sales, refunds, actual, difference
 // (+ amount received by mode, like Sales Dashboard payment mix, and per-mode difference).
 function buildShiftSummaryHtml(): string {
@@ -1101,17 +1123,7 @@ function buildShiftSummaryHtml(): string {
   // Keep shift summaries on the same constrained 80mm canvas as receipts.
   // Without an explicit border-box width, Chromium can lay out the body at
   // the full page width and the printer clips the rightmost amount digits.
-  const style = `<style>
-    @page{size:80mm auto;margin:0}
-    *{box-sizing:border-box}
-    @media print{html,body{width:80mm!important;max-width:80mm!important;margin:0!important;padding:0!important;background:#fff!important;overflow:visible!important}}
-    html,body{width:80mm;max-width:80mm;margin:0;padding:0;color:#000!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .shift-summary{width:80mm;max-width:80mm;margin:0 auto;padding:2mm 2mm 3mm;font:700 12px/1.5 monospace;color:#000;overflow:visible}
-    .shift-summary-line{display:flex;align-items:flex-start;gap:2mm;width:100%;min-width:0}
-    .shift-summary-label{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;word-break:break-word}
-    .shift-summary-value{flex:0 0 auto;min-width:0;white-space:nowrap;text-align:right}
-    .shift-summary hr{border:0;border-top:1px dotted #000;margin:2mm 0}
-  </style>`;
+  const style = shiftPrintStyle();
   const body = `<div class="shift-summary">
     <div style="text-align:center;font-weight:900"><strong>${esc(branch || "POS")}</strong><br/>SHIFT SUMMARY</div>
     <hr/>
@@ -1156,6 +1168,9 @@ async function showCloseShift(): Promise<void> {
   if (cashierSession?.offlineLogin) { cartMessage("Close Shift requires online cashier login."); showScreen("pos"); return; }
   if (!isOnline()) { if (message) message.textContent = "Online connection required to close shift"; cartMessage("Online connection required to close shift"); showScreen("pos"); return; }
   closeShiftSupervisorToken = null;
+  const countForm = await window.posAPI.getShiftCountForm();
+  if (countForm.error) { cartMessage(countForm.error); showScreen("pos"); return; }
+  if (countForm.enabled) { await showShiftCount(countForm); return; }
   if (!cashierSession.canCloseShift) {
     const auth = await requestSupervisorActionAuthorization("close_shift");
     if (!auth.ok) { showScreen("pos"); return; }
@@ -1214,6 +1229,12 @@ async function showCloseShift(): Promise<void> {
   updateCloseDifferences();
   showScreen("close-shift");
 }
+function markShiftClosed(): void {
+  shiftClosed = true;
+  sessionState = { openingEntry: "", status: "Closed", user: "", posProfile: sessionState.posProfile, company: sessionState.company, postingDate: "", periodStart: "", lastChecked: Date.now(), lastError: "", valid: false, reason: "Shift closed", failedClosing: "", failedClosingError: "" };
+  showPosSessionSummary({ sessionStatus: "Not Open", openingEntry: "", user: "", startDateTime: "", openingBalanceRowsCount: 0, lastSynced: new Date().toISOString() });
+  applySessionToHeader(); renderSessionInfo(); updateCompleteSaleState();
+}
 async function submitCloseShift(): Promise<void> {
   const message = document.querySelector<HTMLElement>("#close-shift-message");
   const button = document.querySelector<HTMLButtonElement>("#close-shift-submit");
@@ -1247,11 +1268,8 @@ async function submitCloseShift(): Promise<void> {
     if (message) message.textContent = "Shift closed. Printing summary...";
     await window.posAPI.printReceipt(buildShiftSummaryHtml());
     // Shift closed: mark closed locally, drop the cached entry, clear held drafts, preserve Sales History, block F6/F9, go to Start Shift.
-    shiftClosed = true;
     closeShiftSummary = null;
-    sessionState = { openingEntry: "", status: "Closed", user: "", posProfile: sessionState.posProfile, company: sessionState.company, postingDate: "", periodStart: "", lastChecked: Date.now(), lastError: "", valid: false, reason: "Shift closed", failedClosing: "", failedClosingError: "" };
-    showPosSessionSummary({ sessionStatus: "Not Open", openingEntry: "", user: "", startDateTime: "", openingBalanceRowsCount: 0, lastSynced: new Date().toISOString() });
-    applySessionToHeader(); renderSessionInfo(); updateCompleteSaleState();
+    markShiftClosed();
     if (message) message.textContent = `Shift closed${result.closingEntry ? ` — ${result.closingEntry}` : ""}.`;
     await showStartShift();
     const startMsg = document.querySelector<HTMLElement>("#start-shift-message");
@@ -1261,6 +1279,146 @@ async function submitCloseShift(): Promise<void> {
     closeShiftInFlight = false;
     if (button) button.disabled = false;
   }
+}
+
+// --- Shift Count (close without figures) --------------------------------------
+// The cashier counts first and never sees a system figure here: no expected amount, sales total
+// or difference may be added to this screen, its printout or its history row.
+let shiftCountEntry = "";
+let shiftCountSent: ShiftCount | null = null;
+function countInput(id: string): HTMLInputElement { return document.querySelector<HTMLInputElement>(`#${id}`)!; }
+function countNumber(input: HTMLInputElement, whole = false): number {
+  const text = input.value.replace(/[,\s]/g, "");
+  const valid = text === "" || (whole ? /^\d+$/ : /^(\d+\.?\d{0,2}|\.\d{1,2})$/).test(text);
+  input.setAttribute("aria-invalid", String(!valid));
+  return valid ? Number(text || 0) : 0;
+}
+function countMoney(value: number): string { return value.toLocaleString("en-PK", { maximumFractionDigits: 2 }); }
+function countField(label: string, decimal: boolean): HTMLInputElement {
+  const input = document.createElement("input"); input.type = "text"; input.setAttribute("aria-label", label);
+  if (decimal) input.inputMode = "decimal"; else input.maxLength = 140;
+  return input;
+}
+function expenseRow(name: string | null): HTMLElement {
+  const row = document.createElement("div"); row.className = "count-row count-expense";
+  let first: HTMLElement;
+  if (name === null) { const field = countField("Expense name", false); field.placeholder = "Expense name"; first = field; }
+  else { row.dataset.expense = name; first = document.createElement("span"); first.textContent = name; }
+  const paidTo = countField(`${name ?? "Other expense"} paid for or to`, false);
+  paidTo.placeholder = "Paid for / to";
+  row.append(first, countField(`${name ?? "Other expense"} amount`, true), paidTo);
+  return row;
+}
+function buildShiftCountForm(form: ShiftCountForm): void {
+  document.querySelector<HTMLFormElement>("#count-form")!.reset();
+  document.querySelector("#count-notes")!.replaceChildren(...form.notes.map((note) => {
+    const row = document.createElement("label"); row.className = "count-row count-note"; row.dataset.note = String(note);
+    const name = document.createElement("span"); name.textContent = countMoney(note);
+    const input = countField(`Number of ${note} notes`, true); input.inputMode = "numeric";
+    const amount = document.createElement("span"); amount.textContent = "0";
+    row.append(name, input, amount); return row;
+  }));
+  document.querySelector("#count-expenses")!.replaceChildren(...form.expenses.map((name) => expenseRow(name)));
+  document.querySelector("#count-other-expenses")!.replaceChildren(expenseRow(null));
+}
+function readShiftCount(): { count: ShiftCount; cash: number; expenseTotal: number; problem: string | null } {
+  const rows = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
+  const notes = rows("#count-notes .count-row").map((row) => {
+    const denomination = Number(row.dataset.note); const count = countNumber(row.querySelector("input")!, true);
+    row.lastElementChild!.textContent = countMoney(denomination * count);
+    return { denomination, count };
+  });
+  const coins = countNumber(countInput("count-coins")); setCartText("#count-coins-amount", countMoney(coins));
+  const card = countNumber(countInput("count-card")); const online = countNumber(countInput("count-online"));
+  let problem: string | null = null;
+  const expenses = rows("#shift-count-screen .count-expense:not(.count-head)").map((row) => {
+    const inputs = [...row.querySelectorAll("input")];
+    const listed = row.dataset.expense;
+    const nameInput = listed === undefined ? inputs.shift()! : null;
+    const [amountInput, paidToInput] = inputs;
+    const expense = { name: listed ?? nameInput!.value.trim(), amount: countNumber(amountInput), paid_to: paidToInput.value.trim() };
+    if (amountInput.getAttribute("aria-invalid") !== "true" && !expense.amount && (expense.paid_to || (nameInput && expense.name))) problem ??= `Write the amount for ${expense.name || "the expense"}.`;
+    if (nameInput) nameInput.setAttribute("aria-invalid", String(Boolean(expense.amount && !expense.name)));
+    if (expense.amount && !expense.name) problem ??= `Write a name for the expense of ${countMoney(expense.amount)}.`;
+    return expense;
+  }).filter((expense) => expense.amount > 0);
+  if (rows("#count-form [inputmode][aria-invalid=true]").length) problem = "Check the amounts marked in red. Use numbers only.";
+  const cash = money2(notes.reduce((sum, row) => sum + row.denomination * row.count, 0) + coins);
+  const expenseTotal = money2(expenses.reduce((sum, row) => sum + row.amount, 0));
+  setCartText("#count-cash-total", countMoney(cash)); setCartText("#count-expense-total", countMoney(expenseTotal));
+  const note = document.querySelector<HTMLTextAreaElement>("#count-note")!.value.trim();
+  return { count: { notes: notes.filter((row) => row.count > 0), coins, card, online, expenses, note, unsynced_sales: 0 }, cash, expenseTotal, problem };
+}
+function countMessage(text: string): void { setCartText("#count-message", text); }
+async function showShiftCount(form: ShiftCountForm): Promise<void> {
+  if (!(await validateSession("close-shift"))) { showScreen("pos"); showSessionProblem(); return; }
+  if (txnInProgress()) {
+    showScreen("pos");
+    cartMessage(allowHeldSales ? "Finish or hold the current sale/payment before closing the shift." : "Finish the current sale/payment before closing the shift.");
+    return;
+  }
+  // Going back to POS and returning keeps what was typed for the same shift.
+  if (shiftCountEntry !== sessionState.openingEntry) { buildShiftCountForm(form); shiftCountEntry = sessionState.openingEntry; }
+  setCartText("#count-till", document.querySelector<HTMLSelectElement>("#pos-profile")?.value ?? "");
+  setCartText("#count-cashier", `${cashierSession?.fullName || cashierSession?.user || ""}, ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`);
+  document.querySelector<HTMLElement>("#count-form")!.hidden = false;
+  document.querySelector<HTMLElement>("#count-intro")!.hidden = false;
+  document.querySelector<HTMLElement>("#count-done")!.hidden = true;
+  countMessage("Check your count first. You cannot change it after you submit.");
+  readShiftCount();
+  showScreen("shift-count");
+  document.querySelector<HTMLInputElement>("#count-notes input")?.focus();
+  void syncQueueNow();
+}
+async function submitShiftCount(): Promise<void> {
+  if (closeShiftInFlight || !cashierSession) return;
+  const { count, cash, expenseTotal, problem } = readShiftCount();
+  if (problem) { countMessage(problem); document.querySelector<HTMLInputElement>("#count-form [aria-invalid=true]")?.focus(); return; }
+  if (!isOnline()) { countMessage("You need to be online to close the shift. Your count stays on this screen."); return; }
+  closeShiftInFlight = true;
+  const button = document.querySelector<HTMLButtonElement>("#count-submit")!; button.disabled = true;
+  try {
+    await syncQueueNow();
+    count.unsynced_sales = await window.posAPI.getQueueStatus().then((q) => q.queued + q.failed).catch(() => 0);
+    const heldCount = await window.posAPI.listHeldSales().then((rows) => rows.length).catch(() => 0);
+    const lines = [`Cash ${countMoney(cash)}, card ${countMoney(count.card)}, online ${countMoney(count.online)}, expenses ${countMoney(expenseTotal)}.`];
+    if (count.unsynced_sales) lines.push(`${count.unsynced_sales} offline sale(s) have not reached ERP. Tell your manager.`);
+    if (heldCount) lines.push(`${heldCount} held sale(s) will be deleted.`);
+    lines.push("You cannot change this after you submit. Submit and close the shift?");
+    if (!(await appConfirm(lines.join(" ")))) return;
+    countMessage("Submitting your count…");
+    const result = await window.posAPI.submitShiftCount({ opening_entry: shiftCountEntry, cashier_user: cashierSession.user, opened_at: sessionState.periodStart, count });
+    if (!result.success) { countMessage(result.error ?? "Unable to submit the count."); return; }
+    shiftCountSent = result.alreadySubmitted ? null : count;
+    shiftCountEntry = "";
+    markShiftClosed();
+    document.querySelector<HTMLElement>("#count-form")!.hidden = true;
+    document.querySelector<HTMLElement>("#count-intro")!.hidden = true;
+    document.querySelector<HTMLElement>("#count-done")!.hidden = false;
+    document.querySelector<HTMLElement>("#count-print")!.hidden = !shiftCountSent;
+    const time = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    setCartText("#count-done-text", result.alreadySubmitted
+      ? "Your count for this shift had already been sent to the manager. The first count was kept."
+      : `Your count was sent to the manager at ${time}. Sales on this shift are now stopped.`);
+    countInput("count-logout").focus();
+  } finally { closeShiftInFlight = false; button.disabled = false; }
+}
+function shiftCountLines(count: ShiftCount): [string, string][] {
+  const cash = count.notes.reduce((sum, row) => sum + row.denomination * row.count, 0) + count.coins;
+  return [
+    ...count.notes.map((row): [string, string] => [`${countMoney(row.denomination)} x ${row.count}`, countMoney(row.denomination * row.count)]),
+    ...(count.coins ? [["Coins", countMoney(count.coins)] as [string, string]] : []),
+    ["Cash counted", countMoney(money2(cash))], ["Card machine total", countMoney(count.card)], ["Online received", countMoney(count.online)],
+    ...count.expenses.map((row): [string, string] => [`${row.name}${row.paid_to ? ` (${row.paid_to})` : ""}`, countMoney(row.amount)]),
+    ["Expenses paid", countMoney(money2(count.expenses.reduce((sum, row) => sum + row.amount, 0)))]
+  ];
+}
+async function printShiftCount(count: ShiftCount | null, title: string): Promise<void> {
+  if (!count) return;
+  const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c));
+  const rows = shiftCountLines(count).map(([label, value]) => `<div class="shift-summary-line"><span class="shift-summary-label">${esc(label)}</span><span class="shift-summary-value">${esc(value)}</span></div>`).join("");
+  const note = count.note ? `<hr/><div>Note: ${esc(count.note)}</div>` : "";
+  await window.posAPI.printReceipt(`<!doctype html><html><head><meta charset="utf-8">${shiftPrintStyle()}</head><body><div class="shift-summary"><div style="text-align:center;font-weight:900">CASHIER COUNT</div><div>${esc(title)}</div><hr/>${rows}${note}</div></body></html>`);
 }
 
 // --- Shift History -----------------------------------------------------------
@@ -1274,6 +1432,7 @@ async function renderShiftHistory(): Promise<void> {
   if (!rows.length) { if (message) message.textContent = ""; list.replaceChildren(Object.assign(document.createElement("div"), { className: "op-empty", textContent: "No closed shifts recorded on this terminal yet." })); return; }
   if (message) message.textContent = "";
   list.replaceChildren(...rows.map((r) => {
+    if (r.status === "Counted") return shiftCountHistoryCard(r);
     const card = document.createElement("div"); card.className = "op-card shift-history-card";
     const main = document.createElement("div"); main.className = "op-card-main";
     const title = document.createElement("div"); title.className = "op-card-title"; title.textContent = `${r.openingEntry}${r.closingEntry ? ` → ${r.closingEntry}` : ""}`;
@@ -1290,6 +1449,22 @@ async function renderShiftHistory(): Promise<void> {
     actions.append(view, print);
     card.append(main, actions); return card;
   }));
+}
+function shiftCountHistoryCard(r: ShiftHistoryRow): HTMLElement {
+  const card = document.createElement("div"); card.className = "op-card shift-history-card";
+  const main = document.createElement("div"); main.className = "op-card-main";
+  const line = (className: string, text: string) => { const e = document.createElement("div"); e.className = className; e.textContent = text; main.append(e); };
+  const count = (r.summary?.count ?? null) as ShiftCount | null;
+  const title = `${r.posProfile}, ${r.cashier}, ${r.closedAt ? new Date(r.closedAt).toLocaleString() : ""}`;
+  line("op-card-title", r.openingEntry); line("op-card-meta", title);
+  line("op-card-meta", count ? shiftCountLines(count).filter(([label]) => ["Cash counted", "Card machine total", "Online received", "Expenses paid"].includes(label)).map((row) => row.join(" ")).join(" · ") : "Count sent to the manager.");
+  card.append(main);
+  if (count) {
+    const actions = document.createElement("div"); actions.className = "op-card-actions";
+    const print = document.createElement("button"); print.type = "button"; print.className = "secondary-button"; print.textContent = "Print Count"; print.onclick = () => void printShiftCount(count, title);
+    actions.append(print); card.append(actions);
+  }
+  return card;
 }
 function shiftReportText(r: ShiftHistoryRow): string {
   const summary = (r.summary?.summary ?? null) as ShiftSummary | null;
@@ -1553,6 +1728,12 @@ function taxRowAmount(pattern: RegExp): number | null {
   return found ? money2(sum) : null;
 }
 
+// ERP rounds the bill half-to-even (System Settings "Banker's Rounding").
+function roundedBill(value:number):number{
+  if(!roundsBill)return value;
+  const floor=Math.floor(value);
+  return Math.abs(value-floor-0.5)<0.000001?floor+(floor%2):Math.round(value);
+}
 interface FbrTotalsView { merchandise: number; saleBeforeTax: number; salesTax: number; serviceFee: number; loyaltyAmount: number; giftVoucherAmount: number; giftVoucherError: string; grandTotal: number; payable: number; }
 function fbrTotalsView(): FbrTotalsView {
   const linesSum = money2(cartLines.reduce((sum, line) => sum + (line.sellingPrice ?? 0) * line.quantity, 0));
@@ -1580,7 +1761,7 @@ function fbrTotalsView(): FbrTotalsView {
   const giftVoucherError = String(serverTotals?.gift_voucher_error ?? "");
   const fbrGrandTotal = money2(merchandise + serviceFee); // fee sits on top of tax-inclusive goods
   const serverGrandTotal = previewNumber(serverTotals, "rounded_total", "grand_total");
-  const grandTotal = Math.max(0, money2(serverGrandTotal !== null && serverGrandTotal > 0 ? serverGrandTotal : fbrGrandTotal));
+  const grandTotal = Math.max(0, money2(serverGrandTotal !== null && serverGrandTotal > 0 ? serverGrandTotal : roundedBill(fbrGrandTotal)));
   // amount_due is authoritative only when positive. Preview often sends 0 because it is
   // derived from doc.grand_total (also 0) — treating that as payable left cashiers with
   // Payable/Remaining 0 while line rates and the printed bill were correct.
@@ -4727,6 +4908,22 @@ function initializeRenderer(): void {
   document.querySelector<HTMLButtonElement>("#cashier-logout")?.addEventListener("click", () => { if (txnInProgress()) { cartMessage("Finish the current payment/refund before switching cashier."); return; } logoutCashier(); });
   document.querySelector<HTMLButtonElement>("#pos-sync-queue")?.addEventListener("click", () => void syncQueueNow(true));
   void updateOfflineUi();
+  const countFormElement = document.querySelector<HTMLFormElement>("#count-form");
+  countFormElement?.addEventListener("input", () => void readShiftCount());
+  countFormElement?.addEventListener("submit", (e) => { e.preventDefault(); void submitShiftCount(); });
+  // Enter moves to the next box, so a half-typed count is never submitted by the Enter key.
+  countFormElement?.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    const inputs = [...countFormElement.querySelectorAll<HTMLInputElement>("input")];
+    (inputs[inputs.indexOf(e.target) + 1] ?? document.querySelector<HTMLElement>("#count-submit"))?.focus();
+  });
+  document.querySelector<HTMLButtonElement>("#count-add-expense")?.addEventListener("click", () => {
+    const row = expenseRow(null); document.querySelector("#count-other-expenses")!.append(row); row.querySelector("input")?.focus();
+  });
+  document.querySelector<HTMLButtonElement>("#count-back")?.addEventListener("click", () => showScreen("pos"));
+  document.querySelector<HTMLButtonElement>("#count-logout")?.addEventListener("click", () => logoutCashier());
+  document.querySelector<HTMLButtonElement>("#count-print")?.addEventListener("click", () => void printShiftCount(shiftCountSent, `${document.querySelector("#count-till")?.textContent ?? ""}, ${document.querySelector("#count-cashier")?.textContent ?? ""}`));
   document.querySelector<HTMLButtonElement>("#close-shift-back")?.addEventListener("click", () => showScreen("pos"));
   document.querySelector<HTMLButtonElement>("#close-shift-cancel")?.addEventListener("click", () => showScreen("pos"));
   document.querySelector<HTMLButtonElement>("#close-shift-submit")?.addEventListener("click", () => void submitCloseShift());

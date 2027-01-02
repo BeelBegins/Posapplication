@@ -336,6 +336,61 @@ export function createPosSessionCore(deps: PosCoreDeps) {
     }
   }
 
+  // Count form: whether this till closes with a cashier count, and the form's labels. An ERP
+  // without the endpoint answers with an HTTP error, which means the supervisor close applies.
+  async function getShiftCountForm(): Promise<{ enabled: boolean; notes: number[]; expenses: string[]; error: string | null }> {
+    const s = deps.db.loadSettings();
+    const off = { enabled: false, notes: [], expenses: [], error: null };
+    if (!hasUsableCredentials(deps, s) || !s.erpnextUrl) return off;
+    try {
+      const base = new URL(s.erpnextUrl).toString().replace(/\/+$/, "");
+      const query = new URLSearchParams({ pos_profile: s.posProfile });
+      const r = await authFetch(deps, `${base}/api/method/aimatic.offline_pos.shift_count.get_shift_count_form?${query.toString()}`);
+      if (isServerUnavailableStatus(r.status)) return { ...off, error: "ERP could not be reached. Try again in a moment." };
+      if (!r.ok) return off;
+      const form = unwrapFrappePayload(await r.json());
+      return {
+        enabled: form.enabled === true,
+        notes: Array.isArray(form.notes) ? form.notes.map(Number).filter((n) => n > 0) : [],
+        expenses: Array.isArray(form.expenses) ? form.expenses.map(String) : [],
+        error: null
+      };
+    } catch { return { ...off, error: "ERP could not be reached. Try again in a moment." }; }
+  }
+
+  // Send the cashier's count. ERP ends the shift and keeps the differences for managers; its
+  // reply has no system figures, and a repeat returns the first count unchanged.
+  async function submitShiftCount(input: Record<string, unknown>): Promise<{ success: boolean; submittedAt: string; alreadySubmitted: boolean; error: string | null }> {
+    const fail = (error: string) => ({ success: false, submittedAt: "", alreadySubmitted: false, error });
+    const s = deps.db.loadSettings();
+    if (!hasUsableCredentials(deps, s) || !s.erpnextUrl) return fail("Online connection required to close shift.");
+    const openingEntry = textValue(input, "opening_entry");
+    const cashierUser = textValue(input, "cashier_user");
+    const count = asRecord(input.count);
+    if (!openingEntry || !cashierUser || !count) return fail("Shift details are missing. Go back to POS and open Close Shift again.");
+    try {
+      const base = new URL(s.erpnextUrl).toString().replace(/\/+$/, "");
+      const r = await authFetch(deps, `${base}/api/method/aimatic.offline_pos.shift_count.submit_shift_count`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ opening_entry: openingEntry, cashier_user: cashierUser, count })
+      });
+      if (!r.ok) return fail(await getResponseError(r));
+      const reply = unwrapFrappePayload(await r.json());
+      if (!textValue(reply, "count")) return fail("ERP did not confirm the count. Submit again.");
+      const alreadySubmitted = reply.already_submitted === true;
+      try {
+        deps.db.saveShiftHistory({
+          openingEntry, closingEntry: null, posProfile: s.posProfile, cashier: cashierUser, company: "", openedAt: textValue(input, "opened_at") || null,
+          closedAt: new Date().toISOString(), openingCash: 0, expectedCash: 0, actualCash: 0, difference: 0, netSales: 0, status: "Counted",
+          summary: alreadySubmitted ? {} : { count }
+        });
+      } catch { /* history is best-effort; the count is already saved in ERP */ }
+      deps.db.deleteAllHeldSales();
+      return { success: true, submittedAt: textValue(reply, "submitted_at"), alreadySubmitted, error: null };
+    } catch { return fail("ERP could not be reached. Submit again; your count is never saved twice."); }
+  }
+
   function getShiftHistoryList(): ShiftHistoryRow[] { return deps.db.listShiftHistory(100); }
 
   function getCachedSessionSummary(): PosSessionSummary {
@@ -371,7 +426,7 @@ export function createPosSessionCore(deps: PosCoreDeps) {
 
   return {
     getPaymentMethods, getPaymentMethodTypes, summarizePosSession, syncPosSession, getActivePosSession, startPosSession,
-    getLocalShiftSummary, getShiftSummary, closeShift, getShiftHistoryList, getCachedSessionSummary,
+    getLocalShiftSummary, getShiftSummary, closeShift, getShiftCountForm, submitShiftCount, getShiftHistoryList, getCachedSessionSummary,
     getCartIdentity, getTerminalInvoiceId, isOfflineBatchId, getOfflineBatchId, realOpeningEntry, numValue
   };
 }

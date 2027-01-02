@@ -455,6 +455,58 @@
         </div>
       </section>
 
+      <section id="shift-count-screen" class="app-screen shift-screen" hidden>
+        <header class="op-header">
+          <div><h2>Close Shift</h2><p id="count-intro" class="shift-sub">Count the drawer and write what you have. No supervisor password is needed.</p></div>
+          <div class="count-who"><strong id="count-till"></strong><br /><span id="count-cashier"></span></div>
+        </header>
+        <form id="count-form" class="count-form" autocomplete="off" novalidate>
+          <div class="count-grid">
+            <div class="count-stack">
+              <section class="shift-card">
+                <h3>Cash in drawer</h3>
+                <div class="count-row count-note count-head"><span>Note</span><span>How many</span><span>Amount</span></div>
+                <div id="count-notes"></div>
+                <label class="count-row count-note"><span>Coins</span><input id="count-coins" type="text" inputmode="decimal" aria-label="Coins amount" /><span id="count-coins-amount">0</span></label>
+                <p class="shift-balance-total">Cash counted <strong id="count-cash-total">0</strong></p>
+              </section>
+              <section class="shift-card">
+                <h3>Card and online</h3>
+                <label class="count-row count-pay"><span>Card machine total</span><input id="count-card" type="text" inputmode="decimal" /></label>
+                <label class="count-row count-pay"><span>Online received</span><input id="count-online" type="text" inputmode="decimal" /></label>
+              </section>
+              <section class="shift-card">
+                <h3><label for="count-note">Note for manager (optional)</label></h3>
+                <textarea id="count-note" rows="2" maxlength="1000"></textarea>
+              </section>
+            </div>
+            <section class="shift-card">
+              <h3>Expenses paid from the drawer</h3>
+              <div class="count-row count-expense count-head"><span>Expense</span><span>Amount</span><span>Paid for / to</span></div>
+              <div id="count-expenses"></div>
+              <div class="count-other"><p><strong>Not in the list?</strong> Write the expense name yourself.</p><div id="count-other-expenses"></div>
+                <button id="count-add-expense" type="button" class="secondary-button">Add another expense</button></div>
+              <p class="shift-balance-total">Expenses paid <strong id="count-expense-total">0</strong></p>
+            </section>
+          </div>
+          <div class="count-foot">
+            <p id="count-message" class="settings-message" role="status">Check your count first. You cannot change it after you submit.</p>
+            <div class="shift-actions">
+              <button id="count-back" type="button" class="secondary-button">Back to POS</button>
+              <button id="count-submit" type="submit" class="primary-action">Submit and close shift</button>
+            </div>
+          </div>
+        </form>
+        <section id="count-done" class="shift-card count-done" hidden>
+          <h2>Shift submitted</h2>
+          <p id="count-done-text"></p>
+          <div class="shift-actions">
+            <button id="count-logout" type="button" class="primary-action">Log out</button>
+            <button id="count-print" type="button" class="secondary-button">Print my count</button>
+          </div>
+        </section>
+      </section>
+
       <section id="shift-history-screen" class="app-screen op-screen" hidden>
         <header class="op-header"><h2>Shift History</h2><button id="shift-history-back" type="button" class="secondary-button">Back</button></header>
         <p id="shift-history-message" class="settings-message"></p>

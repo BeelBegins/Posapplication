@@ -36,7 +36,7 @@ test("summarizePosConfiguration maps a synced configuration bundle", () => {
     posProfile: "Main", company: "Test Co", branch: "Branch A", warehouse: "WH-A", defaultCustomer: "Walk-in",
     sellingPriceList: "Standard", currency: "PKR", taxTemplate: "Std Tax", taxRowsCount: 1, paymentMethodsCount: 2,
     allowItemSearch: true, allowClearCart: true, allowHeldSales: false, requireVoidReason: false,
-    isFoodpandaProfile: false, foodpandaCreditMode: "",
+    isFoodpandaProfile: false, foodpandaCreditMode: "", roundsBill: false,
     lastSynced: "2026-01-01T00:00:00.000Z", cacheStatus: "Ready"
   });
 });
@@ -184,4 +184,12 @@ test("summarizePosConfiguration keeps the void reason step off unless the profil
   assert.equal(summarize({})?.requireVoidReason, false);
   assert.equal(summarize({ custom_require_void_reason: 0 })?.requireVoidReason, false);
   assert.equal(summarize({ custom_require_void_reason: 1 })?.requireVoidReason, true);
+});
+
+test("summarizePosConfiguration rounds bills only when the profile says ERP does", () => {
+  const core = createPosConfigCore(fakeDeps(), createHttpCore(fakeDeps()));
+  const rounds = (profile: object) => core.summarizePosConfiguration({ pos_profile: { name: "Main", ...profile }, synced_at: "2026-01-01T00:00:00.000Z" })?.roundsBill;
+  assert.equal(rounds({}), false);
+  assert.equal(rounds({ disable_rounded_total: 1 }), false);
+  assert.equal(rounds({ disable_rounded_total: 0 }), true);
 });

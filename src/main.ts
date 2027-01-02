@@ -1075,6 +1075,8 @@ app.whenReady().then(() => {
   ipcMain.handle("refund:get-invoice", (_event, invoiceName) => core.getInvoiceForRefund(String(invoiceName)));
   ipcMain.handle("refund:submit", (_event, input) => core.submitPosRefund(asRecord(input) ?? {}));
   ipcMain.handle("shift:summary", (_event, input) => core.getShiftSummary(asRecord(input) ?? (typeof input === "string" ? input : {})));
+  ipcMain.handle("shift:count-form", () => core.getShiftCountForm());
+  ipcMain.handle("shift:count-submit", (_event, input) => core.submitShiftCount(asRecord(input) ?? {}));
   ipcMain.handle("shift:close", (_event, input) => core.closeShift(asRecord(input) ?? {}));
   ipcMain.handle("shift:history", () => core.getShiftHistoryList());
   ipcMain.handle("shift:history-get", (_event, openingEntry) => getShiftHistory(String(openingEntry ?? "")));

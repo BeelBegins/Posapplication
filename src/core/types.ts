@@ -58,6 +58,8 @@ export interface PosConfigurationSummary {
   isFoodpandaProfile: boolean;
   /** The profile's single configured default payment mode, used as the zero-value credit marker. */
   foodpandaCreditMode: string;
+  /** From POS Profile.disable_rounded_total; missing cache defaults to FALSE (pay the exact amount). */
+  roundsBill: boolean;
   lastSynced: string;
   cacheStatus: "Ready";
 }

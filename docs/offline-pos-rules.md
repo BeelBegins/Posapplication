@@ -168,6 +168,15 @@ If sync fails:
 
 Never send `OFFLINE-*` as `opening_entry` to ERPNext APIs.
 
+## Close Shift With a Count
+
+- Applies when ERP answers `get_shift_count_form` with `enabled`. Otherwise the supervisor close
+  applies. If ERP cannot be reached, closing waits; it never falls back to the other screen.
+- The screen, printout and Shift History row must never contain an expected amount, sales total
+  or difference.
+- The sale queue is sent first. Sales still on the till are reported with the count.
+- Submitting twice returns the first count unchanged.
+
 ## Offline Supervisor PIN (void and Clear Cart)
 
 Online, a cashier without void permission needs a supervisor's ERP password, checked by the

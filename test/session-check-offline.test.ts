@@ -38,6 +38,7 @@ function harness(replies: object[], connected: boolean) {
     window: { posAPI: {
       getActivePosSession: async () => replies[Math.min(calls.session++, replies.length - 1)],
       testServer: async () => ({ connected }),
+      getShiftCountForm: async () => ({ enabled: false, notes: [], expenses: [], error: null }),
     } },
     setCartText: (selector: string, value: string) => { node(selector).textContent = value; },
     cartMessage: (message: string) => { calls.messages.push(message); },

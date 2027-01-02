@@ -112,6 +112,8 @@ contextBridge.exposeInMainWorld("posAPI", {
   ,submitPosRefund: (input: Record<string, unknown>) => ipcRenderer.invoke("refund:submit", input)
   ,getShiftSummary: (input?: Record<string, unknown>) => ipcRenderer.invoke("shift:summary", input)
   ,closeShift: (input: Record<string, unknown>) => ipcRenderer.invoke("shift:close", input)
+  ,getShiftCountForm: () => ipcRenderer.invoke("shift:count-form")
+  ,submitShiftCount: (input: Record<string, unknown>) => ipcRenderer.invoke("shift:count-submit", input)
   ,listShiftHistory: () => ipcRenderer.invoke("shift:history")
   ,getShiftHistory: (openingEntry: string) => ipcRenderer.invoke("shift:history-get", openingEntry)
   ,getAppVersion: () => ipcRenderer.invoke("update:current-version")
